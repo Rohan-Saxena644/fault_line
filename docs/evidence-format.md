@@ -14,7 +14,7 @@ The JSON report keeps the manifest and events in capture order. It also includes
 
 The required fields are `schema` (currently `1`), `run_id`, `source` (`qnx` or `fixture`), `scenario` (`healthy` or `delayed-reply`), `profile` (`baseline` or `protected`), `target`, and `config`. Use `fixture` for generated data. A QNX capture identifies `target.os` as `QNX`, its release in `target.release`, and `target.arch` as `x86_64`. Include the image build, QEMU version, accelerator, vCPUs, RAM in MiB, and source `revision` when available.
 
-Configuration fields are integer milliseconds. `deadline_ms` is the application deadline used for both profiles. `sensor_timeout_ms` is the kernel timeout budget and is zero for Baseline. `run_limit_ms` is the supervisor's outer limit. `sensor_delay_ms` is zero for Healthy and exceeds the application deadline for Delayed Reply. The planned first matched comparison uses an 80 ms deadline, 2,000 ms delay, and 1,500 ms outer limit. Protected also arms an 80 ms kernel timeout.
+Timing configuration fields are integer milliseconds. `deadline_ms` is the application deadline used for both profiles. `sensor_timeout_ms` is the kernel timeout budget and is zero for Baseline. `run_limit_ms` is the supervisor's outer limit. `sensor_delay_ms` is zero for Healthy and exceeds the application deadline for Delayed Reply. The first matched comparison is configured with an 80 ms deadline, 2,000 ms delay, and 1,500 ms outer limit. Protected also arms an 80 ms kernel timeout. The separate longer recovery run adds `rearm_check: true` so offline analysis requires the full rearm sequence.
 
 ## Event records
 
@@ -22,7 +22,7 @@ Each line carries `run_id`, `seq`, `mono_ns`, `process`, `pid`, `generation`, an
 
 | Process | Event kinds | Additional fields |
 | --- | --- | --- |
-| Supervisor | `run_started`, `fault_armed`, `cleanup_started`, `run_ended` | `cleanup_started` carries `reason`. `run_ended` carries the total `dropped_events`, including zero. |
+| Supervisor | `run_started`, `fault_armed`, `rearm_rejected`, `rearm_accepted`, `cleanup_started`, `run_ended` | Rearm decisions carry the recovery `request_id` when known. `cleanup_started` carries `reason`. `run_ended` carries the total `dropped_events`, including zero. |
 | All three services | `process_started`, `process_ready`, `process_exited` | Records identify the process instance. |
 | Sensor | `request_received`, `fault_applied`, `late_reply` | `request_id` |
 | Controller | `sensor_request`, `sensor_reply`, `request_timeout`, `sensor_unavailable`, `stale_rejected`, `stop_request`, `ready_to_rearm`, `rearmed` | `request_id`. Successful replies include `position_mm`, `reading_seq`, and `reading_generation`. |
@@ -48,3 +48,7 @@ The reader rejects malformed or oversized records and repeated or decreasing seq
 Measurement cutoffs use `cleanup_started`. Each fault duration uses one matching event pair. Values are integer nanoseconds in the target VM. A configured deadline or kernel timeout budget is an input setting.
 
 Healthy requires a successful reply, no observed deadline miss, no fault or stop acknowledgment, and normal cleanup. Baseline Delayed Reply checks that the fault was applied after receipt, the faulted request stayed pending past its deadline, and the harness ended the experiment without an observed application timeout or actuator stop. Protected Delayed Reply requires a timeout followed by a stop request and actuator acknowledgment for the faulted request. QNX captures also require matching child launch and exit records and a motion assertion driven by actuator samples.
+
+The longer Protected rearm check requires an early rejected command, the sensor's late reply record, a fresh reading before readiness, at least 400 ms of observed stopped motion after readiness, an accepted rearm, a newer reading in the same generation, and observed resumed motion. A missing event or a movement sample after the stop acknowledgment and before command acceptance fails the rearm assertion on a complete trace.
+
+For repeated comparisons, `acceptance.json` keeps every attempted case and points to its full report. Separate distributions for each case show the number of contributing runs, minimum, nearest-rank p50 and p95, and maximum. Timing distributions use complete passing runs with a measured value. An absent sample set stays `null`.

@@ -1,0 +1,165 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"faultline/internal/evidence"
+	"faultline/internal/runner"
+)
+
+type acceptanceCase struct {
+	Name     string          `json:"name"`
+	Scenario string          `json:"scenario"`
+	Profile  string          `json:"profile"`
+	Config   evidence.Config `json:"config"`
+}
+
+type trial struct {
+	Case       acceptanceCase       `json:"case"`
+	Iteration  int                  `json:"iteration"`
+	Run        string               `json:"run,omitempty"`
+	Complete   bool                 `json:"complete"`
+	Assertions []evidence.Assertion `json:"assertions,omitempty"`
+	Metrics    *evidence.Metrics    `json:"metrics"`
+	Error      string               `json:"error,omitempty"`
+}
+
+type cohort struct {
+	Case            acceptanceCase      `json:"case"`
+	Attempts        int                 `json:"attempts"`
+	Complete        int                 `json:"complete_runs"`
+	Passed          int                 `json:"passed_runs"`
+	Deadlines       *evidence.Deadlines `json:"deadlines"`
+	FaultToDetect   *evidence.Latency   `json:"fault_to_detection"`
+	DetectionToStop *evidence.Latency   `json:"detection_to_stop"`
+	FaultToStop     *evidence.Latency   `json:"fault_to_stop"`
+	Recovery        *evidence.Latency   `json:"recovery"`
+}
+
+func summarize(c acceptanceCase, trials []trial) cohort {
+	summary := cohort{Case: c}
+	var detection, afterDetection, total, recovery []uint64
+	for _, t := range trials {
+		if t.Case != c {
+			continue
+		}
+		summary.Attempts++
+		if !t.Complete {
+			continue
+		}
+		summary.Complete++
+		if t.Error != "" || t.Metrics == nil {
+			continue
+		}
+		summary.Passed++
+		m := t.Metrics
+		if m.Deadlines != nil {
+			if summary.Deadlines == nil {
+				summary.Deadlines = new(evidence.Deadlines)
+			}
+			summary.Deadlines.Observed += m.Deadlines.Observed
+			summary.Deadlines.Misses += m.Deadlines.Misses
+			summary.Deadlines.Unknown += m.Deadlines.Unknown
+		}
+		if m.FaultToDetection != nil {
+			detection = append(detection, *m.FaultToDetection)
+		}
+		if m.DetectionToStop != nil {
+			afterDetection = append(afterDetection, *m.DetectionToStop)
+		}
+		if m.FaultToStop != nil {
+			total = append(total, *m.FaultToStop)
+		}
+		if m.Recovery != nil {
+			recovery = append(recovery, *m.Recovery)
+		}
+	}
+	summary.FaultToDetect = evidence.SummarizeLatencies(detection)
+	summary.DetectionToStop = evidence.SummarizeLatencies(afterDetection)
+	summary.FaultToStop = evidence.SummarizeLatencies(total)
+	summary.Recovery = evidence.SummarizeLatencies(recovery)
+	return summary
+}
+
+func accept(ctx context.Context, args []string) error {
+	var options runner.Options
+	flags := flag.NewFlagSet("accept", flag.ContinueOnError)
+	conn := runFlags(flags, &options)
+	repeat := flags.Int("repeat", 1, "number of matched baseline and protected trials (1–20)")
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if conn.Destination == "" || *repeat < 1 || *repeat > 20 {
+		return errors.New("provide -ssh and a repeat count between 1 and 20")
+	}
+	if options.Revision == "" {
+		options.Revision = collectRevision(ctx)
+	}
+	if err := os.MkdirAll(options.Directory, 0700); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(options.Directory, "acceptance-")
+	if err != nil {
+		return err
+	}
+	options.Directory = dir
+	cases := []acceptanceCase{
+		{Name: "healthy", Scenario: "healthy", Profile: "protected", Config: runner.Defaults("healthy", "protected")},
+		{Name: "baseline-delay", Scenario: "delayed-reply", Profile: "baseline", Config: runner.Defaults("delayed-reply", "baseline")},
+		{Name: "protected-delay", Scenario: "delayed-reply", Profile: "protected", Config: runner.Defaults("delayed-reply", "protected")},
+		{Name: "protected-rearm", Scenario: "delayed-reply", Profile: "protected", Config: runner.Defaults("delayed-reply", "protected")},
+	}
+	cases[3].Config.RunLimitMS = 5000
+	cases[3].Config.RearmCheck = true
+	var report struct {
+		RequestedPairs int      `json:"requested_pairs"`
+		Trials         []trial  `json:"trials"`
+		Summary        []cohort `json:"summary"`
+	}
+	report.RequestedPairs = *repeat
+	var failures []error
+	runCase := func(c acceptanceCase, iteration int) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		options.Scenario, options.Profile, options.Config = c.Scenario, c.Profile, c.Config
+		result, err := runner.Run(ctx, *conn, options)
+		canContinue := err == nil
+		t := trial{Case: c, Iteration: iteration}
+		if result.Directory != "" {
+			t.Run = filepath.Base(result.Directory)
+		}
+		if err == nil {
+			t.Complete, t.Assertions = result.Report.Complete, result.Report.Assertions
+			t.Metrics = &result.Report.Metrics
+			err = runner.Failure(result.Report)
+		}
+		if err != nil {
+			t.Error = err.Error()
+			failures = append(failures, fmt.Errorf("%s trial %d: %w", c.Name, iteration, err))
+		}
+		report.Trials = append(report.Trials, t)
+		return canContinue
+	}
+	canContinue := runCase(cases[0], 1)
+	for i := 1; i <= *repeat && canContinue; i++ {
+		canContinue = runCase(cases[1], i) && runCase(cases[2], i)
+	}
+	if canContinue {
+		runCase(cases[3], 1)
+	}
+	for _, c := range cases {
+		report.Summary = append(report.Summary, summarize(c, report.Trials))
+	}
+	path := filepath.Join(dir, "acceptance.json")
+	if err := runner.WriteJSON(path, report); err != nil {
+		return err
+	}
+	fmt.Println(path)
+	return errors.Join(append(failures, ctx.Err())...)
+}

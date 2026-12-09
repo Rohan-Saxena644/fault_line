@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
-	"faultline/internal/evidence"
 	"faultline/internal/runner"
 )
 
@@ -132,61 +130,4 @@ func runLive(ctx context.Context, args []string) error {
 		return err
 	}
 	return runner.Failure(result.Report)
-}
-
-type acceptanceCase struct {
-	Scenario string           `json:"scenario"`
-	Profile  string           `json:"profile"`
-	Run      string           `json:"run,omitempty"`
-	Report   *evidence.Report `json:"report,omitempty"`
-	Error    string           `json:"error,omitempty"`
-}
-
-func accept(ctx context.Context, args []string) error {
-	var options runner.Options
-	flags := flag.NewFlagSet("accept", flag.ContinueOnError)
-	conn := runFlags(flags, &options)
-	if err := parseFlags(flags, args); err != nil {
-		return err
-	}
-	if options.Revision == "" {
-		options.Revision = collectRevision(ctx)
-	}
-	if err := os.MkdirAll(options.Directory, 0700); err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp(options.Directory, "acceptance-")
-	if err != nil {
-		return err
-	}
-	options.Directory = dir
-	cases := []acceptanceCase{
-		{Scenario: "healthy", Profile: "protected"},
-		{Scenario: "delayed-reply", Profile: "baseline"},
-		{Scenario: "delayed-reply", Profile: "protected"},
-	}
-	var failures []error
-	for i := range cases {
-		c := &cases[i]
-		options.Scenario, options.Profile = c.Scenario, c.Profile
-		options.Config = runner.Defaults(c.Scenario, c.Profile)
-		result, err := runner.Run(ctx, *conn, options)
-		if result.Directory != "" {
-			c.Run = filepath.Base(result.Directory)
-		}
-		if err == nil {
-			c.Report = &result.Report
-			err = runner.Failure(result.Report)
-		}
-		if err != nil {
-			c.Error = err.Error()
-			failures = append(failures, fmt.Errorf("%s %s: %w", c.Scenario, c.Profile, err))
-		}
-	}
-	path := filepath.Join(dir, "acceptance.json")
-	if err := runner.WriteJSON(path, cases); err != nil {
-		return err
-	}
-	fmt.Println(path)
-	return errors.Join(failures...)
 }

@@ -22,6 +22,7 @@ The sensor delays one reply after `MsgReceive`. Both service channels use `_NTO_
 | Healthy · Protected | Sensor delay disabled, 80 ms kernel timeout, 1,500 ms outer limit. | Valid replies, no deadline misses, observed motion, and supervisor cleanup with reason `completed`. |
 | Delayed Reply · Baseline | Arm after the third valid reply. The sensor delays 2,000 ms, the application deadline is 80 ms, and the outer limit is 1,500 ms. Sensor IPC timeout is disabled. | Sensor receipt and fault, an outstanding request beyond the deadline, observed continued motion, and `harness_timeout` cleanup. |
 | Delayed Reply · Protected | Same trigger, delay, deadline, and outer limit as Baseline. An 80 ms kernel timeout is enabled. | Sensor receipt and fault, controller timeout, actuator stop request and acknowledgment, and observed stopped motion before cleanup. |
+| Delayed Reply · Protected rearm | Same fault and timeout. The outer limit is 5,000 ms. The harness sends `rearm` once after the stop acknowledgment and again after the actuator has stayed stopped for at least 400 target-clock ms after readiness. | Rejection of the early command, a late reply rejected by the kernel, fresh data, a stopped hold after readiness, acceptance of the new command, a newer confirming reading, and observed motion. |
 
 Each run tracks the PIDs and generation of all three child processes. `run_ended` follows their reaping and reports trace drops. The default comparison window ends before the delayed reply is released. A longer protected experiment can exercise readiness and manual rearm.
 
@@ -32,7 +33,7 @@ build/faultline run -ssh qnxuser@127.0.0.1 -port 2222 \
 
 Type `delay` after startup, `rearm` after `ready_to_rearm`, or `stop` to end the run. The target also enforces the outer limit. Use another terminal to follow the newest run’s `events.ndjson` during manual experiments. `Ctrl+C` asks the supervisor to stop, then bounds the host wait. Use `-image`, `-qemu`, `-accelerator`, `-vcpus`, and `-memory-mib` to record the actual VM configuration in the manifest.
 
-Each run writes `manifest.json`, `events.ndjson`, `receipts.ndjson`, and `report.json` under `runs/`. `accept` runs the three cases sequentially and writes an aggregate `acceptance.json`. Reports from captured runs retain transport and capture issues. Regenerating a report from just the manifest and raw trace applies the offline analysis to those two inputs. [Evidence format](evidence-format.md)
+Each run writes `manifest.json`, `events.ndjson`, `receipts.ndjson`, and `report.json` under `runs/`. `accept` runs Healthy, the requested number of matched Baseline and Protected pairs, then the rearm check. The aggregate `acceptance.json` records each attempted case, its run directory, assertion outcomes, and a summary with attempt, completion, pass, and measurement counts. Only complete passing cases contribute to the timing distributions. Reports from captured runs retain transport and capture issues. Regenerating a report from just the manifest and raw trace applies the offline analysis to those two inputs. [Evidence format](evidence-format.md)
 
 ## Local HTTP API
 
