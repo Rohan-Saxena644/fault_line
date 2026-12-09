@@ -1,0 +1,54 @@
+# Conveyor and runner
+
+The first implementation covers Healthy and Delayed Reply. The native build and acceptance tests require the QNX guest described in the [probe guide](qnx-probe.md). The crash/restart and injected obsolete-reading scenarios are pending.
+
+```text
+Linux host                              QNX 8.0 guest
+Go CLI or loopback HTTP API ── SSH ──── Target supervisor
+          │                                    │ starts, controls, reaps
+          ▼                              ┌─────┴──────┐
+Manifest, raw events,              Sensor ◄──── Controller ────► Actuator
+receipt times, report                  MsgSend/Reply     MsgSend/Reply
+```
+
+The sensor produces a synthetic position, an obstruction field, and an increasing reading sequence. The controller polls it every 100 ms after each call, checks validity, and controls the independent actuator channel. The actuator owns simulated motion and position and emits samples on its own clock. The target supervisor runs as a single-threaded process and forks the three conveyor roles. It exchanges fixed-size events with them through a nonblocking pipe, counts drops, and reaps its own children before ending the trace. [QNX process creation](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.prog/topic/process_PROCCREATION.html), [QNX pipe writes](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/w/write.html)
+
+The sensor delays one reply after `MsgReceive`. Both service channels use `_NTO_CHF_DISCONNECT` and handle `_PULSE_CODE_DISCONNECT` with `ConnectDetach`. The sensor leaves `_NTO_CHF_UNBLOCK` clear so the client’s monotonic `TimerTimeout` can expire during both SEND and REPLY. The controller requests a stop over its separate actuator connection with at most three 60 ms call attempts. A post-stop sensor reading must carry the expected generation and a newer sequence. A manual request can rearm once the controller is ready and confirms another valid reading. [QNX channel flags](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/channelcreate.html), [QNX TimerTimeout](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timertimeout.html)
+
+## Default acceptance cases
+
+| Case | Trigger and settings | Required evidence |
+| --- | --- | --- |
+| Healthy · Protected | Sensor delay disabled, 80 ms kernel timeout, 1,500 ms outer limit. | Valid replies, no deadline misses, observed motion, and supervisor cleanup with reason `completed`. |
+| Delayed Reply · Baseline | Arm after the third valid reply. The sensor delays 2,000 ms, the application deadline is 80 ms, and the outer limit is 1,500 ms. Sensor IPC timeout is disabled. | Sensor receipt and fault, an outstanding request beyond the deadline, observed continued motion, and `harness_timeout` cleanup. |
+| Delayed Reply · Protected | Same trigger, delay, deadline, and outer limit as Baseline. An 80 ms kernel timeout is enabled. | Sensor receipt and fault, controller timeout, actuator stop request and acknowledgment, and observed stopped motion before cleanup. |
+
+Each run tracks the PIDs and generation of all three child processes. `run_ended` follows their reaping and reports trace drops. The default comparison window ends before the delayed reply is released. A longer protected experiment can exercise readiness and manual rearm.
+
+```sh
+build/faultline run -ssh qnxuser@127.0.0.1 -port 2222 \
+  -scenario delayed-reply -profile protected -manual -limit-ms 15000
+```
+
+Type `delay` after startup, `rearm` after `ready_to_rearm`, or `stop` to end the run. The target also enforces the outer limit. Use another terminal to follow the newest run’s `events.ndjson` during manual experiments. `Ctrl+C` asks the supervisor to stop, then bounds the host wait. Use `-image`, `-qemu`, `-accelerator`, `-vcpus`, and `-memory-mib` to record the actual VM configuration in the manifest.
+
+Each run writes `manifest.json`, `events.ndjson`, `receipts.ndjson`, and `report.json` under `runs/`. `accept` runs the three cases sequentially and writes an aggregate `acceptance.json`. Reports from captured runs retain transport and capture issues. Regenerating a report from just the manifest and raw trace applies the offline analysis to those two inputs. [Evidence format](evidence-format.md)
+
+## Local HTTP API
+
+```sh
+build/faultline serve -ssh qnxuser@127.0.0.1 -port 2222
+```
+
+The default listener is `127.0.0.1:4310`. The API serves one active experiment at a time. A future browser client can use a same-origin proxy during development.
+
+| Method and path | Description |
+| --- | --- |
+| `GET /api/target` | Current SSH connectivity and target identity. |
+| `POST /api/runs` | Start with JSON fields `scenario`, `profile`, and optional `manual`, `limit_ms`, and `delay_ms`. Returns a run ID. |
+| `POST /api/runs/{id}/commands` | Queue `delay`, `rearm`, or `stop` as `action` with a positive integer `command_id`. Repeating the same command ID and action returns the existing acceptance. The target event stream shows effects. |
+| `GET /api/runs/{id}?after=0` | Retrieve live or recorded events after a sequence number, with the original target timestamps and the most recent host trace write time. |
+| `GET /api/runs` | List manifests recorded by the server or separate CLI runs in the same output directory. |
+| `GET /api/runs/{id}/export` | Download `report.json`, including trace integrity, assertions, and measurements. |
+
+The target protocol uses a noninteractive SSH session. The agent accepts `identify` for target identity and `run ID TIMEOUT_MS DELAY_MS LIMIT_MS auto|manual` to start. Run stdout contains NDJSON and stdin receives one ASCII command per line. Commands stay available while a sensor reply is delayed because the supervisor handles stdin independently. EOF triggers supervisor cleanup. The runner opens no agent port in the guest. Use the documented QEMU SSH forwarding on a private development VM. [QNX setup and probe](qnx-probe.md)

@@ -1,0 +1,11 @@
+/build/
+/runs/
+/web/node_modules/
+/web/dist/
+*.qcow2
+*.vmdk
+*.img
+*.ifs
+*.key
+*.pem
+.env

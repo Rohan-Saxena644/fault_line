@@ -1,0 +1,59 @@
+1
+00:00:02,000 --> 00:00:09,000
+What happens when a QNX sensor service
+stops replying on time?
+
+2
+00:00:10,000 --> 00:00:19,000
+FaultLine follows a simulated conveyor
+on a QNX 8.0 target.
+
+3
+00:00:21,000 --> 00:00:33,000
+In the healthy run, watch the controller
+request and receive a reading.
+
+4
+00:00:35,000 --> 00:00:46,000
+In Baseline, delay one sensor reply
+after the request arrives.
+
+5
+00:00:47,000 --> 00:00:54,000
+The supervisor cleanup marker identifies
+the end of the experiment.
+
+6
+00:00:57,000 --> 00:01:10,000
+Repeat with protection enabled
+and the same injected delay.
+
+7
+00:01:12,000 --> 00:01:24,000
+Follow the controller timeout
+and the separate actuator stop request.
+
+8
+00:01:26,000 --> 00:01:39,000
+Look for the actuator's stop
+acknowledgment on its own timeline lane.
+
+9
+00:01:42,000 --> 00:01:56,000
+Follow the recovery state while
+the actuator remains stopped.
+
+10
+00:01:57,000 --> 00:02:09,000
+Wait for a current sensor reading
+and rearm from the workbench.
+
+11
+00:02:11,000 --> 00:02:25,000
+Compare results measured with
+the target's monotonic clock.
+
+12
+00:02:26,000 --> 00:02:38,000
+Export the configuration, assertions,
+measurements, and raw events.
