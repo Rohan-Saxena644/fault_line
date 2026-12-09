@@ -27,7 +27,7 @@ func observedRearm(events []Event, requests map[uint32]*requestTrace, start, cle
 		return false
 	}
 
-	var rejectedEarly, held, moved bool
+	var rejectedEarly, lateReply, held, moved bool
 	var initial, confirmed Event
 	for _, event := range events {
 		if !observedBefore(event, cleanup) || !observedBefore(request.stopped, event) {
@@ -36,6 +36,9 @@ func observedRearm(events []Event, requests map[uint32]*requestTrace, start, cle
 		switch event.Kind {
 		case "rearm_rejected":
 			rejectedEarly = rejectedEarly || (event.Request == accepted.Request && sameProcess(event, start) &&
+				observedBefore(event, request.ready))
+		case "late_reply":
+			lateReply = lateReply || (event.Request == accepted.Request && sameProcess(event, request.fault) &&
 				observedBefore(event, request.ready))
 		case "sensor_reply":
 			if event.ReadingSeq == 0 || event.ReadingGen == 0 || !sameProcess(event, request.started) || !observedBefore(event, rearmed) {
@@ -62,6 +65,6 @@ func observedRearm(events []Event, requests map[uint32]*requestTrace, start, cle
 			}
 		}
 	}
-	return rejectedEarly && held && moved && initial.Sequence != 0 && confirmed.Sequence != 0 &&
+	return rejectedEarly && lateReply && held && moved && initial.Sequence != 0 && confirmed.Sequence != 0 &&
 		initial.ReadingGen == confirmed.ReadingGen && confirmed.ReadingSeq > initial.ReadingSeq
 }

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"faultline/internal/evidence"
 )
 
 func fixtureSSH(t *testing.T) Connection {
@@ -33,6 +35,39 @@ event 5 6 controller 14 sensor_request ',"request_id":1'
 event 6 7 sensor 13 request_received ',"request_id":1'
 event 7 8 controller 14 sensor_reply ',"request_id":1,"position_mm":25,"reading_seq":1,"reading_generation":1'
 event 8 9 actuator 12 actuator_state ',"position_mm":0,"moving":true'
+if [ "${FAULTLINE_TEST_REARM:-}" = 1 ]; then
+    event 9 10 controller 14 sensor_request ',"request_id":2'
+    event 10 11 sensor 13 request_received ',"request_id":2'
+    event 11 12 sensor 13 fault_applied ',"request_id":2'
+    event 12 90 controller 14 request_timeout ',"request_id":2'
+    event 13 91 controller 14 stop_request ',"request_id":2'
+    event 14 92 actuator 12 actuator_stop_ack ',"request_id":2'
+    IFS= read -r early
+    [ "$early" = rearm ] || exit 3
+    event 15 100 supervisor 11 rearm_rejected ',"request_id":2'
+    event 16 101 actuator 12 actuator_state ',"position_mm":1,"moving":false'
+    event 17 2012 sensor 13 late_reply ',"request_id":2'
+    event 18 2050 controller 14 sensor_request ',"request_id":3'
+    event 19 2051 sensor 13 request_received ',"request_id":3'
+    event 20 2052 controller 14 sensor_reply ',"request_id":3,"position_mm":75,"reading_seq":3,"reading_generation":1'
+    event 21 2053 controller 14 ready_to_rearm ',"request_id":2'
+    event 22 2253 actuator 12 actuator_state ',"position_mm":1,"moving":false'
+    event 23 2453 actuator 12 actuator_state ',"position_mm":1,"moving":false'
+    IFS= read -r ready
+    [ "$ready" = rearm ] || exit 4
+    event 24 2454 supervisor 11 rearm_accepted ',"request_id":2'
+    event 25 2460 controller 14 sensor_request ',"request_id":4'
+    event 26 2461 sensor 13 request_received ',"request_id":4'
+    event 27 2462 controller 14 sensor_reply ',"request_id":4,"position_mm":100,"reading_seq":4,"reading_generation":1'
+    event 28 2463 controller 14 rearmed ',"request_id":2'
+    event 29 2464 actuator 12 actuator_state ',"position_mm":1,"moving":true'
+    event 30 5001 supervisor 11 cleanup_started ',"reason":"harness_timeout"'
+    event 31 5002 controller 14 process_exited
+    event 32 5003 sensor 13 process_exited
+    event 33 5004 actuator 12 process_exited
+    event 34 5005 supervisor 11 run_ended ',"dropped_events":0'
+    exit
+fi
 event 9 10 supervisor 11 cleanup_started ',"reason":"completed"'
 event 10 11 controller 14 process_exited
 event 11 12 sensor 13 process_exited
@@ -89,6 +124,42 @@ func TestRunRetainsTruncatedTrace(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(result.Directory, "events.ndjson"))
 	if err != nil || !strings.HasSuffix(string(raw), `"seq":13,`) {
 		t.Fatalf("truncated record was lost: %v", err)
+	}
+}
+
+func TestRearmAcceptanceOverSSH(t *testing.T) {
+	conn := fixtureSSH(t)
+	t.Setenv("FAULTLINE_TEST_REARM", "1")
+	config := Defaults("delayed-reply", "protected")
+	config.RunLimitMS, config.RearmCheck = 5000, true
+	result, err := Run(context.Background(), conn, Options{Directory: t.TempDir(), Scenario: "delayed-reply", Profile: "protected", Config: config})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Failure(result.Report); err != nil {
+		t.Fatal(err)
+	}
+	if result.Report.Metrics.Recovery == nil || *result.Report.Metrics.Recovery != 1963000000 {
+		t.Fatalf("unexpected recovery metric: %+v", result.Report.Metrics)
+	}
+	for _, change := range []struct {
+		name   string
+		index  int
+		mutate func(event *evidence.Event)
+	}{
+		{"early motion", 22, func(e *evidence.Event) { moving := true; e.Moving = &moving }},
+		{"obsolete reading", 26, func(e *evidence.Event) { e.ReadingSeq = 3 }},
+		{"no accepted command", 23, func(e *evidence.Event) { e.Kind = "rearm_rejected" }},
+		{"no late reply", 16, func(e *evidence.Event) { e.Request = 1 }},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			events := append([]evidence.Event(nil), result.Report.Events...)
+			change.mutate(&events[change.index])
+			report := evidence.Analyze(result.Report.Manifest, events)
+			if !report.Complete || report.Assertions[1].Result != "fail" {
+				t.Fatalf("invalid recovery accepted: %+v", report.Assertions)
+			}
+		})
 	}
 }
 
