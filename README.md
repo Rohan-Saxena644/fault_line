@@ -19,6 +19,6 @@ source "$HOME/qnx800/qnxsdp-env.sh"
 FAULTLINE_SSH_PORT=2222 bash scripts/accept-qnx.sh qnxuser@127.0.0.1 -repeat 5
 ```
 
-The acceptance command prints the aggregate report path and keeps each run's raw events. `-repeat 5` requests five matched Baseline and Protected pairs. Omit it for one pair. See the [conveyor and runner guide](docs/conveyor.md) for manual controls and the HTTP service, and the [evidence format](docs/evidence-format.md) for the recording format and metrics. Host tests use fixtures. Run them from `host/` with `go test -race ./...`.
+The acceptance command prints the aggregate report path. Its directory contains the native IPC transcript, the report, and each run’s raw events. `-repeat 5` requests five matched Baseline and Protected pairs. Omit it for one pair. See the [conveyor and runner guide](docs/conveyor.md) for manual controls and the HTTP service, the [evidence format](docs/evidence-format.md) for metrics, and the [submission checklist](docs/submission.md) for the remaining release work. Host tests use fixtures. Run them from `host/` with `go test -race ./...`.
 
 The original code is available under the [MIT License](LICENSE). Obtain QNX SDP and target images from QNX.

@@ -42,7 +42,12 @@ func TestAcceptanceWritesReportWhenTargetIsUnavailable(t *testing.T) {
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	root := t.TempDir()
-	if err := accept(context.Background(), []string{"-ssh", "fixture", "-out", root, "-revision", "test", "-repeat", "5"}); err == nil {
+	probe := filepath.Join(t.TempDir(), "probe.txt")
+	const transcript = "Synthetic IPC probe transcript for acceptance packaging\n"
+	if err := os.WriteFile(probe, []byte(transcript), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := accept(context.Background(), []string{"-ssh", "fixture", "-out", root, "-revision", "test", "-repeat", "5", "-probe-transcript", probe}); err == nil {
 		t.Fatal("missing target was reported as a successful acceptance suite")
 	}
 	files, err := filepath.Glob(filepath.Join(root, "acceptance-*", "acceptance.json"))
@@ -54,13 +59,21 @@ func TestAcceptanceWritesReportWhenTargetIsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var report struct {
-		RequestedPairs int     `json:"requested_pairs"`
-		Trials         []trial `json:"trials"`
+		RequestedPairs  int     `json:"requested_pairs"`
+		ProbeTranscript string  `json:"probe_transcript"`
+		Trials          []trial `json:"trials"`
 	}
 	if err := json.Unmarshal(data, &report); err != nil || report.RequestedPairs != 5 || len(report.Trials) != 1 {
 		t.Fatalf("unexpected attempt count: %+v (%v)", report, err)
 	}
 	if probe := report.Trials[0]; probe.Case.Name != "healthy" || probe.Complete || probe.Metrics != nil || probe.Error == "" {
 		t.Fatalf("unexpected missing-target trial: %+v", probe)
+	}
+	if report.ProbeTranscript != "ipc-probe.txt" {
+		t.Fatalf("unexpected transcript reference: %s", report.ProbeTranscript)
+	}
+	copy, err := os.ReadFile(filepath.Join(filepath.Dir(files[0]), report.ProbeTranscript))
+	if err != nil || string(copy) != transcript {
+		t.Fatalf("transcript copy differed from source: %v", err)
 	}
 }

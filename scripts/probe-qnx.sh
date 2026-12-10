@@ -8,8 +8,13 @@ fi
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 destination=$1
 scratch="/tmp/faultline-probe.$(date +%s).$$"
-mkdir -p build/qnx
-record=$(mktemp -d build/qnx/probe-evidence.XXXXXXXX)
+if [[ -n ${FAULTLINE_PROBE_EVIDENCE_DIR:-} ]]; then
+    record=$FAULTLINE_PROBE_EVIDENCE_DIR
+    mkdir -m 700 -- "$record"
+else
+    mkdir -p build/qnx
+    record=$(mktemp -d build/qnx/probe-evidence.XXXXXXXX)
+fi
 socket="/tmp/faultline-ssh-$$.%C"
 ssh_options=(-o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -S "$socket")
 if [[ -n ${FAULTLINE_SSH_PORT:-} ]]; then

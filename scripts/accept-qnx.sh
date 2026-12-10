@@ -9,8 +9,11 @@ destination=$1
 shift
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-bash scripts/probe-qnx.sh "$destination"
+mkdir -p build/qnx
+probe_session=$(mktemp -d build/qnx/acceptance-probe.XXXXXXXX)
+FAULTLINE_PROBE_EVIDENCE_DIR="$probe_session/probe" bash scripts/probe-qnx.sh "$destination"
 bash scripts/deploy-qnx.sh "$destination"
 (cd host && go build -o ../build/faultline ./cmd/faultline)
 build/faultline accept -ssh "$destination" -port "${FAULTLINE_SSH_PORT:-0}" \
-    -agent "${FAULTLINE_AGENT_PATH:-/data/home/qnxuser/faultline/faultline-target}" "$@"
+    -agent "${FAULTLINE_AGENT_PATH:-/data/home/qnxuser/faultline/faultline-target}" \
+    "$@" -probe-transcript "$probe_session/probe/transcript.txt"

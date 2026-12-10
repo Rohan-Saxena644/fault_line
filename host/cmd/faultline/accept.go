@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -91,6 +92,7 @@ func accept(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("accept", flag.ContinueOnError)
 	conn := runFlags(flags, &options)
 	repeat := flags.Int("repeat", 1, "number of matched baseline and protected trials (1–20)")
+	probeTranscript := flags.String("probe-transcript", "", "native IPC probe transcript to save beside the acceptance report")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
@@ -117,11 +119,19 @@ func accept(ctx context.Context, args []string) error {
 	cases[3].Config.RunLimitMS = 5000
 	cases[3].Config.RearmCheck = true
 	var report struct {
-		RequestedPairs int      `json:"requested_pairs"`
-		Trials         []trial  `json:"trials"`
-		Summary        []cohort `json:"summary"`
+		RequestedPairs  int      `json:"requested_pairs"`
+		ProbeTranscript string   `json:"probe_transcript,omitempty"`
+		Trials          []trial  `json:"trials"`
+		Summary         []cohort `json:"summary"`
 	}
 	report.RequestedPairs = *repeat
+	if *probeTranscript != "" {
+		const name = "ipc-probe.txt"
+		if err := copyProbeTranscript(*probeTranscript, filepath.Join(dir, name)); err != nil {
+			return fmt.Errorf("save IPC probe transcript: %w", err)
+		}
+		report.ProbeTranscript = name
+	}
 	var failures []error
 	runCase := func(c acceptanceCase, iteration int) bool {
 		if ctx.Err() != nil {
@@ -162,4 +172,28 @@ func accept(ctx context.Context, args []string) error {
 	}
 	fmt.Println(path)
 	return errors.Join(append(failures, ctx.Err())...)
+}
+
+func copyProbeTranscript(source, destination string) error {
+	const limit = 256 * 1024
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("expected a regular transcript file")
+	}
+	file, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 || len(data) > limit {
+		return errors.New("transcript must contain between 1 byte and 256 KiB")
+	}
+	return os.WriteFile(destination, data, 0600)
 }

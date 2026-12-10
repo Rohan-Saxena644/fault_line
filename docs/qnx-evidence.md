@@ -25,3 +25,7 @@ The SDK and QEMU were still absent. `make conveyor` stopped at the `qcc` check. 
 On Linux, the supervisor was exercised with temporary test workers. Normal completion, a blocked worker past the harness cutoff, duplicate delay commands, and operator stop each resulted in reaping all three run-owned child processes. The Go race-enabled tests used a fake SSH process and in-memory HTTP requests to exercise capture, partial traces, receipt clocks, controls, and playback. The workspace sandbox denied a loopback socket bind, so the HTTP listener itself could not be exercised here. Genuine QNX timings remain pending.
 
 The `scripts/accept-qnx.sh` entry point was invoked and stopped at the first probe compiler check. With Linux test workers, the supervisor rejected an early rearm, accepted a ready rearm, and reaped its children. The protected rearm assertions and repeat summary were exercised with host fixtures. This verification record contains zero native timing samples.
+
+## 2026-12-10 evidence handoff
+
+The acceptance wrapper again stopped at the missing `qcc` check. The updated wrapper preserved that preflight transcript under `build/qnx/`. A direct SSH check against the expected loopback forward was denied at socket creation by the sandbox. Run the native acceptance command from the physical Linux terminal when the SDK and guest are ready. Host tests verified that acceptance preserves a supplied synthetic IPC transcript beside its report, including when the target check fails. Native execution remains pending.
