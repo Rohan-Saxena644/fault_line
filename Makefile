@@ -6,9 +6,16 @@ PROBE_SOURCE := target/probe
 TARGET_SOURCE := target/conveyor
 TARGET_BINARY := build/qnx/faultline-target
 
-.PHONY: probe conveyor check-qcc
+.PHONY: probe conveyor check-qcc test-lease
 probe: $(PROBE_DIR)/ipc-server $(PROBE_DIR)/ipc-client
 conveyor: $(TARGET_BINARY)
+
+test-lease: build/test-lease
+	./build/test-lease
+
+build/test-lease: tests/lease_test.c $(TARGET_SOURCE)/lease.c $(TARGET_SOURCE)/lease.h
+	mkdir -p $(@D)
+	$(CC) -std=c11 -Wall -Wextra -Werror -I$(TARGET_SOURCE) -o $@ $(filter %.c,$^)
 
 check-qcc:
 	@command -v "$(QCC)" >/dev/null 2>&1 || { \
@@ -21,6 +28,6 @@ $(PROBE_DIR)/ipc-%: $(PROBE_SOURCE)/%.c $(PROBE_SOURCE)/probe.h | $(PROBE_DIR) c
 $(PROBE_DIR):
 	mkdir -p $@
 
-$(TARGET_BINARY): $(TARGET_SOURCE)/agent.c $(TARGET_SOURCE)/events.c $(TARGET_SOURCE)/services.c $(TARGET_SOURCE)/conveyor.h | check-qcc
+$(TARGET_BINARY): $(TARGET_SOURCE)/agent.c $(TARGET_SOURCE)/events.c $(TARGET_SOURCE)/services.c $(TARGET_SOURCE)/conveyor.h $(TARGET_SOURCE)/lease.c $(TARGET_SOURCE)/lease.h | check-qcc
 	mkdir -p $(@D)
 	$(QCC) -V$(QNX_VARIANT) $(QNX_CFLAGS) -o $@ $(filter %.c,$^)
