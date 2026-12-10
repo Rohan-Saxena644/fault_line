@@ -1,0 +1,34 @@
+# FaultLine project status
+
+## Phase A · Blocked on native setup
+
+Checked on December 10, 2026 IST. The workspace runs Linux Mint 22.3 on x86-64. The repository, `/home/rev`, and `/tmp` share a 98 GiB filesystem with **74 GiB available**. The host has 15 GiB RAM, 9.9 GiB available at inspection, 16 logical CPUs, Go 1.27.4, and OpenSSH. Use QNX Software Center's displayed install requirement and allow room for the unpacked guest image on the chosen volume. [QNX Software Center guide](https://www.qnx.com/download/download/77229/QNX_Software_Center_2.0_License_Manager_and_Users_Guide_20240911.pdf#page=38)
+
+| Check | Outcome |
+| --- | --- |
+| SDP 8.0 and SDK headers | No environment script, SDK compiler (`qcc`), or `mkqnximage` found in the checked paths. The installed headers and toolchain version remain unverified. |
+| QEMU and target image | No QEMU executable, running QNX guest, `/dev/kvm`, or QEMU Quick Start target package was visible in the workspace. The guest release, architecture, and VM settings remain unverified. |
+| Native acceptance entry point | `FAULTLINE_SSH_PORT=2222 bash scripts/accept-qnx.sh qnxuser@127.0.0.1` returned status 2 at the probe compiler check. It saved `build/qnx/acceptance-probe.at4yrIrz/probe/transcript.txt` locally. |
+| Guest SSH | `ssh -o BatchMode=yes -o ConnectTimeout=3 -p 2222 qnxuser@127.0.0.1 'uname -a'` returned status 255 at socket creation with `Operation not permitted` inside the workspace sandbox. |
+| Host verification | `go test -race -count=1 ./...` and `go vet ./...` passed in `host/`. The acceptance, SSH probe, deployment, and target shell scripts passed syntax checks. |
+| Native assertions and samples | Healthy, SEND timeout, REPLY timeout, and the conveyor scenarios are unverified. There are zero native captures or timing samples. |
+
+## Phase A source audit
+
+This audit used the published QNX SDP 8.0 C Library Reference and repository source. Recheck the declarations against the installed SDK and validate behavior on the guest during native acceptance.
+
+| Area | Source findings |
+| --- | --- |
+| Timeout ordering | The probe client and Protected conveyor calls arm `TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND \| _NTO_TIMEOUT_REPLY, …)` directly before `MsgSend()`. The receive loops arm their monotonic absolute deadline directly before `MsgReceive()`. Trace writes, clock reads, and connection operations sit outside those pairs. [TimerTimeout](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timertimeout.html) |
+| Channel flags and pulses | The probe and conveyor channels set `_NTO_CHF_DISCONNECT` and leave `_NTO_CHF_UNBLOCK` clear. Receive buffers include `struct _pulse`. `rcvid == 0` selects the pulse path, which detaches the server-side `scoid` on disconnect. Test the unblocked client and expected late `MsgReply()` failure on QNX. [ChannelCreate](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/channelcreate.html), [MsgReceive](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreceive.html) |
+| Native message sizes | The probe checks the source length and reply capacity. The conveyor checks both received and source lengths, the reserved field, and the request ID. Its services still rely on the cooperating controller to supply the correct reply capacity. QNX can truncate a reply to the supplied capacity, so confirm fixed-size transfers on the guest and review `dstmsglen` validation before adapting the protocol to other callers. [Message metadata](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/_msg_info.html), [MsgReply](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreply.html) |
+| Process cleanup | The agent tracks its child PIDs, marks cleanup, sends `SIGTERM` and then bounded `SIGKILL` if needed, and reaps with `waitpid(..., WNOHANG)`. The report requires matching launch and exit evidence. Check this on the guest with a blocked Baseline controller and again in the subsequent run. [waitpid](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/w/waitpid.html) |
+| Errors and stop evidence | The native loops distinguish interrupt, timeout, and late reply paths. `fl_sleep()` currently retries `EINTR` and discards other errors. The actuator changes `moving` before replying and emits `actuator_stop_ack` after `MsgReply()` succeeds. That event measures the observed acknowledgment. Subsequent actuator samples carry motion state. [MsgReply](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreply.html) |
+
+## Resume Phase A
+
+1. In myQNX, request, accept, and deploy the free QNX SDP 8.0 non-commercial license. In QNX Software Center, install `com.qnx.qnx800` and `com.qnx.qnx800.quickstart.qemu` outside the repository. [QNX Everywhere](https://www.qnx.com/getqnx), [Software Center](https://www.qnx.com/download/group.html?programid=29178)
+2. In your regular Mint terminal, install the QEMU dependencies if needed, unpack the target image, and boot it with `mkqnximage --run`. Use the guest IP or a loopback SSH forward. Set up guest SSH key access. [Exact commands](qnx-probe.md)
+3. In a regular terminal at the repository root, source `~/qnx800/qnxsdp-env.sh`. Record `qcc -V`, QEMU version, accelerator, vCPU count, RAM, and image build. Run `bash scripts/accept-qnx.sh qnxuser@GUEST_IP -repeat 5`. When using a forward on port 2222, set `FAULTLINE_SSH_PORT=2222` and use `qnxuser@127.0.0.1`. Keep the printed acceptance directory in `runs/` for evidence review. [Acceptance guide](conveyor.md)
+
+Phase A closes when the probe and conveyor assertions have been reviewed against native output, with the actual toolchain and guest configuration documented. Phase B, the browser interface, and the demonstration remain pending.
