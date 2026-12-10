@@ -46,6 +46,7 @@ type runRequest struct {
 	Manual   bool   `json:"manual"`
 	LimitMS  uint32 `json:"limit_ms"`
 	DelayMS  uint32 `json:"delay_ms"`
+	LeaseMS  uint32 `json:"lease_ms"`
 }
 
 type snapshot struct {
@@ -164,7 +165,10 @@ func (a *API) start(w http.ResponseWriter, r *http.Request) {
 	if request.DelayMS != 0 {
 		options.Config.SensorDelayMS = request.DelayMS
 	}
-	if err := options.Config.Validate(options.Scenario, options.Profile); err != nil {
+	if request.LeaseMS != 0 {
+		options.Config.LeaseMS = request.LeaseMS
+	}
+	if err := options.Validate(); err != nil {
 		problem(w, http.StatusBadRequest, err.Error())
 		return
 	}

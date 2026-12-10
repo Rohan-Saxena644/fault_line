@@ -1,6 +1,6 @@
 # Conveyor and runner
 
-The first implementation covers Healthy and Delayed Reply. The native build and acceptance tests require the QNX guest described in the [probe guide](qnx-probe.md). The crash/restart and injected obsolete-reading scenarios are pending.
+The native build and acceptance tests require the QNX guest described in the [probe guide](qnx-probe.md). Healthy and Delayed Reply are the core runs. Watchdog, Delayed Receive, Sensor Termination, Stale Reading, and Controller Termination are available in Phase B source and await native verification.
 
 ```text
 Linux host                              QNX 8.0 guest
@@ -35,6 +35,27 @@ Type `delay` after startup, `rearm` after `ready_to_rearm`, or `stop` to end the
 
 Each run writes `manifest.json`, `events.ndjson`, `receipts.ndjson`, and `report.json` under `runs/`. `accept` runs Healthy, the requested number of matched Baseline and Protected pairs, then the rearm check. The aggregate `acceptance.json` records each attempted case, its run directory, assertion outcomes, and a summary with attempt, completion, pass, and measurement counts. Only complete passing cases contribute to the timing distributions. Reports from captured runs retain transport and capture issues. Regenerating a report from just the manifest and raw trace applies the offline analysis to those two inputs. [Evidence format](evidence-format.md)
 
+## Phase B · Independent actuator watchdog
+
+The `watchdog` profile retains Protected sensor checks and adds a 350 ms default motion lease. Each accepted move or renewal carries a fresh sensor generation, sequence, and sample timestamp. The actuator derives the absolute deadline from the original `CLOCK_MONOTONIC` sample. It waits with `TimerTimeout` and `MsgReceive` until the earlier of its sample interval and lease deadline, and checks the clock again before processing each queued request. Expiration stops the simulated belt and latches the actuator. Renewal cannot clear that latch. Explicit rearm requires a newer reading sampled after the latch. [QNX TimerTimeout](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timertimeout.html)
+
+| Additional case | Trigger and expected proof |
+| --- | --- |
+| Watchdog Healthy and Delayed Reply | Exercise the same Healthy and Protected settings with leases enabled. Healthy requires motion and a lease with no expiration. Delayed Reply requires the controller's timeout and stop acknowledgment. |
+| Watchdog with blocked controller | Keep the 2,000 ms sensor delay and use an 800 ms sensor IPC timeout, longer than the 350 ms lease. Require watchdog expiry and a stopped actuator sample while the controller still awaits the reply. |
+| Delayed Receive · Protected | The sensor pauses 700 ms before accepting its fourth request. Require timeout before it resumes receiving, with no receipt of the timed-out request. |
+| Sensor Termination · Protected | Terminate the run-owned sensor after receiving the armed read. Require the request's connection failure, an actuator stop, a new generation after a 300 ms restart delay, fresh data, and explicit rearm. |
+| Stale Reading · Watchdog | Restart the sensor and replay its last successfully delivered pre-fault reading under the current request ID. Require the old payload to match the earlier trace, be rejected, and be followed by a new-generation reading and explicit rearm. |
+| Controller Termination · Watchdog | Terminate the run-owned controller after a lease renewal. Preserve the actuator and sensor until the 2,200 ms outer cutoff. Require observed controller exit, a matching lease expiry, and a stationary actuator before supervisor cleanup. |
+
+The extended scenarios inject automatically. The host drives the rearm check through the same `rearm` command used during manual experiments. The actuator emits `actuator_stopped` when an application request changes motion, `actuator_stop_ack` after the native reply succeeds, and `actuator_state` for subsequent motion samples. `watchdog_expired` records the independent transition. The harness cleanup marker remains separate.
+
+```sh
+bash scripts/accept-qnx.sh qnxuser@GUEST_IP -phase-b -repeat 5
+```
+
+The wrapper runs the native probe and the core suite first. `-phase-b` adds one run per extended case after the core suite passes. For an individual experiment after deploying, run `build/faultline run -ssh qnxuser@GUEST_IP -scenario controller-termination -profile watchdog`. Timing is reported as an observation of the configured QEMU guest.
+
 ## Local HTTP API
 
 ```sh
@@ -46,10 +67,10 @@ The default listener is `127.0.0.1:4310`. The API serves one active experiment a
 | Method and path | Description |
 | --- | --- |
 | `GET /api/target` | Current SSH connectivity and target identity. |
-| `POST /api/runs` | Start with JSON fields `scenario`, `profile`, and optional `manual`, `limit_ms`, and `delay_ms`. Returns a run ID. |
+| `POST /api/runs` | Start with JSON fields `scenario`, `profile`, and optional `manual`, `limit_ms`, `delay_ms`, and `lease_ms`. Returns a run ID. |
 | `POST /api/runs/{id}/commands` | Queue `delay`, `rearm`, or `stop` as `action` with a positive integer `command_id`. Repeating the same command ID and action returns the existing acceptance. The target event stream shows effects. |
 | `GET /api/runs/{id}?after=0` | Retrieve live or recorded events after a sequence number, with the original target timestamps and the most recent host trace write time. |
 | `GET /api/runs` | List manifests recorded by the server or separate CLI runs in the same output directory. |
 | `GET /api/runs/{id}/export` | Download `report.json`, including trace integrity, assertions, and measurements. |
 
-The target protocol uses a noninteractive SSH session. The agent accepts `identify` for target identity and `run ID TIMEOUT_MS DELAY_MS LIMIT_MS auto|manual` to start. Run stdout contains NDJSON and stdin receives one ASCII command per line. Commands stay available while a sensor reply is delayed because the supervisor handles stdin independently. EOF triggers supervisor cleanup. The runner opens no agent port in the guest. Use the documented QEMU SSH forwarding on a private development VM. [QNX setup and probe](qnx-probe.md)
+The target protocol uses a noninteractive SSH session. The agent accepts `identify` for target identity and `run ID TIMEOUT_MS DELAY_MS LIMIT_MS auto|manual [SCENARIO LEASE_MS]` to start. Run stdout contains NDJSON and stdin receives one ASCII command per line. Commands stay available while a sensor reply is delayed because the supervisor handles stdin independently. EOF triggers supervisor cleanup. The runner opens no agent port in the guest. Use the documented QEMU SSH forwarding on a private development VM. [QNX setup and probe](qnx-probe.md)

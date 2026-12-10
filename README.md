@@ -2,7 +2,7 @@
 
 FaultLine is a QNX 8.0 fault-injection workbench in development for the QNX Global Hackathon’s Developer Tooling & Host Tools category. Its first experiment measures how a native QNX client responds when a server delays receiving a request or delays replying to one it already received.
 
-The QNX probe, conveyor source, Go runner, and local HTTP API are in the repository. **Native verification is pending a licensed QNX SDP 8.0 installation and a booted x86-64 guest.** See the [QNX setup and probe](docs/qnx-probe.md) and the [verification record](docs/qnx-evidence.md).
+The QNX probe, conveyor source, Go runner, and local HTTP API are in the repository. **Native verification is pending a licensed QNX SDP 8.0 installation and a booted x86-64 guest.** The Phase B source adds an actuator watchdog and run-owned crash, delayed-receive, and obsolete-reading experiments. See the [QNX setup and probe](docs/qnx-probe.md) and [project status](docs/PROJECT_STATUS.md).
 
 With the QNX SDK environment loaded and an SSH connection to the QNX guest, run:
 
@@ -20,5 +20,7 @@ FAULTLINE_SSH_PORT=2222 bash scripts/accept-qnx.sh qnxuser@127.0.0.1 -repeat 5
 ```
 
 The acceptance command prints the aggregate report path. Its directory contains the native IPC transcript, the report, and each run’s raw events. `-repeat 5` requests five matched Baseline and Protected pairs. Omit it for one pair. See the [conveyor and runner guide](docs/conveyor.md) for manual controls and the HTTP service, the [evidence format](docs/evidence-format.md) for metrics, and the [submission checklist](docs/submission.md) for the remaining release work. Host tests use fixtures. Run them from `host/` with `go test -race ./...`.
+
+Add `-phase-b` to the acceptance command to run the watchdog cases and additional faults after the core suite passes. `make test-lease` runs the portable motion-lease policy tests on the host. The native experiment results belong in the acceptance directory generated on the licensed QNX setup.
 
 The original code is available under the [MIT License](LICENSE). Obtain QNX SDP and target images from QNX.

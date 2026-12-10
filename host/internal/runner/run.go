@@ -32,13 +32,28 @@ type Options struct {
 
 func Defaults(scenario, profile string) evidence.Config {
 	config := evidence.Config{DeadlineMS: 80, RunLimitMS: 1500}
-	if scenario == "delayed-reply" {
+	switch scenario {
+	case "delayed-reply":
 		config.SensorDelayMS = 2000
+	case "delayed-receive":
+		config.SensorDelayMS = 700
+	case "sensor-termination", "stale-reading", "controller-termination":
+		config.RunLimitMS = 2200
 	}
-	if profile == "protected" {
+	if profile == "protected" || profile == "watchdog" {
 		config.SensorTimeoutMS = 80
 	}
+	if profile == "watchdog" {
+		config.LeaseMS = 350
+	}
 	return config
+}
+
+func (o Options) Validate() error {
+	if o.Manual && o.Scenario != "healthy" && o.Scenario != "delayed-reply" {
+		return errors.New("manual injection supports healthy and delayed-reply runs")
+	}
+	return o.Config.Validate(o.Scenario, o.Profile)
 }
 
 type Result struct {
@@ -56,7 +71,7 @@ func NewRunID() (string, error) {
 
 func Run(ctx context.Context, conn Connection, options Options) (Result, error) {
 	var result Result
-	if err := options.Config.Validate(options.Scenario, options.Profile); err != nil {
+	if err := options.Validate(); err != nil {
 		return result, err
 	}
 	target, err := conn.Check(ctx)
@@ -131,9 +146,13 @@ func capture(ctx context.Context, conn Connection, options Options, manifest evi
 	if options.Manual {
 		mode = "manual"
 	}
-	cmd, err := conn.command(remoteCtx, "run", manifest.RunID,
+	args := []string{"run", manifest.RunID,
 		strconv.Itoa(int(manifest.Config.SensorTimeoutMS)), strconv.Itoa(int(manifest.Config.SensorDelayMS)),
-		strconv.Itoa(int(manifest.Config.RunLimitMS)), mode)
+		strconv.Itoa(int(manifest.Config.RunLimitMS)), mode}
+	if manifest.Config.LeaseMS != 0 || (manifest.Scenario != "healthy" && manifest.Scenario != "delayed-reply") {
+		args = append(args, manifest.Scenario, strconv.Itoa(int(manifest.Config.LeaseMS)))
+	}
+	cmd, err := conn.command(remoteCtx, args...)
 	if err != nil {
 		return []string{err.Error()}
 	}

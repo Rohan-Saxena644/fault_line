@@ -22,12 +22,14 @@ type Deadlines struct {
 }
 
 type Metrics struct {
-	RequestLatency   *Latency   `json:"request_latency"`
-	Deadlines        *Deadlines `json:"deadlines"`
-	FaultToDetection *uint64    `json:"fault_to_detection_ns"`
-	DetectionToStop  *uint64    `json:"detection_to_stop_ns"`
-	FaultToStop      *uint64    `json:"fault_to_stop_ns"`
-	Recovery         *uint64    `json:"recovery_ns"`
+	RequestLatency    *Latency   `json:"request_latency"`
+	Deadlines         *Deadlines `json:"deadlines"`
+	FaultToDetection  *uint64    `json:"fault_to_detection_ns"`
+	DetectionToStop   *uint64    `json:"detection_to_stop_ns"`
+	FaultToStop       *uint64    `json:"fault_to_stop_ns"`
+	FaultToMotionStop *uint64    `json:"fault_to_motion_stop_ns"`
+	WatchdogOverrun   *uint64    `json:"watchdog_overrun_ns"`
+	Recovery          *uint64    `json:"recovery_ns"`
 }
 
 type Assertion struct {
@@ -47,13 +49,14 @@ type Report struct {
 }
 
 type requestTrace struct {
-	started  Event
-	received Event
-	fault    Event
-	result   Event
-	stop     Event
-	stopped  Event
-	ready    Event
+	started    Event
+	received   Event
+	fault      Event
+	result     Event
+	stop       Event
+	stopped    Event
+	transition Event
+	ready      Event
 }
 
 func (r *requestTrace) record(event Event) bool {
@@ -71,6 +74,8 @@ func (r *requestTrace) record(event Event) bool {
 		destination = &r.stop
 	case "actuator_stop_ack":
 		destination = &r.stopped
+	case "actuator_stopped":
+		destination = &r.transition
 	case "ready_to_rearm":
 		destination = &r.ready
 	default:
@@ -91,7 +96,7 @@ func (r *requestTrace) valid() bool {
 	if r.started.Sequence == 0 {
 		return false
 	}
-	for _, event := range []Event{r.received, r.fault, r.result, r.stop, r.stopped, r.ready} {
+	for _, event := range []Event{r.received, r.fault, r.result, r.stop, r.stopped, r.transition, r.ready} {
 		if event.Sequence == 0 {
 			continue
 		}
@@ -132,7 +137,8 @@ func Analyze(manifest Manifest, events []Event, captureIssues ...string) Report 
 			}
 			end = event
 		case "process_started", "process_ready", "process_exited", "fault_armed", "late_reply", "controller_state", "actuator_state",
-			"rearm_accepted", "rearm_rejected", "rearmed":
+			"rearm_accepted", "rearm_rejected", "rearmed", "receive_paused", "receive_resumed", "sensor_terminated",
+			"controller_terminated", "sensor_connected", "stale_sent", "lease_granted", "lease_rejected", "watchdog_expired":
 		default:
 			if requests[event.Request] == nil {
 				requests[event.Request] = &requestTrace{}
@@ -181,10 +187,10 @@ func Analyze(manifest Manifest, events []Event, captureIssues ...string) Report 
 	if !report.Complete {
 		return report
 	}
-	report.Metrics, report.Assertions[0].Result = measure(manifest, requests, cleanup)
+	report.Metrics, report.Assertions[0].Result = measure(manifest, events, requests, cleanup)
 	if manifest.Config.RearmCheck {
 		report.Assertions[1].Result = "fail"
-		if observedRearm(events, requests, start, cleanup) {
+		if observedRearm(manifest, events, requests, start, cleanup) {
 			report.Assertions[1].Result = "pass"
 		}
 	}
@@ -225,16 +231,10 @@ func observedCleanup(events []Event) bool {
 }
 
 func observedMotion(m Manifest, events []Event, cleanup Event) bool {
-	var fault, stop Event
-	for _, e := range events {
-		if e.Kind == "fault_applied" && observedBefore(e, cleanup) {
-			fault = e
-		}
-	}
-	for _, e := range events {
-		if e.Kind == "actuator_stop_ack" && fault.Request != 0 && e.Request == fault.Request && observedBefore(e, cleanup) {
-			stop = e
-		}
+	fault := scenarioFault(m.Scenario, events, cleanup)
+	stop := findEvent(events, "actuator_stop_ack", cleanup, func(e Event) bool { return e.Request == fault.Request })
+	if m.Scenario == "controller-termination" {
+		stop = findEvent(events, "watchdog_expired", cleanup, nil)
 	}
 	var healthyMotion, baselineMotion, protectedStop bool
 	for _, e := range events {
@@ -243,7 +243,7 @@ func observedMotion(m Manifest, events []Event, cleanup Event) bool {
 		}
 		healthyMotion = healthyMotion || (*e.Moving && (fault.Sequence == 0 || observedBefore(e, fault)))
 		baselineMotion = baselineMotion || (*e.Moving && fault.Sequence != 0 && observedBefore(fault, e))
-		protectedStop = protectedStop || (!*e.Moving && stop.Sequence != 0 && observedBefore(stop, e))
+		protectedStop = protectedStop || (!*e.Moving && sameProcess(stop, e) && observedBefore(stop, e))
 	}
 	if m.Scenario == "healthy" {
 		return healthyMotion
@@ -259,7 +259,7 @@ func observedBefore(event, limit Event) bool {
 		(event.MonotonicNS == limit.MonotonicNS && event.Sequence < limit.Sequence))
 }
 
-func measure(manifest Manifest, requests map[uint32]*requestTrace, cleanup Event) (Metrics, string) {
+func measure(manifest Manifest, events []Event, requests map[uint32]*requestTrace, cleanup Event) (Metrics, string) {
 	deadlines := new(Deadlines)
 	metrics := Metrics{Deadlines: deadlines}
 	var successful []uint64
@@ -301,10 +301,17 @@ func measure(manifest Manifest, requests map[uint32]*requestTrace, cleanup Event
 	}
 	metrics.RequestLatency = SummarizeLatencies(successful)
 	if manifest.Scenario == "healthy" {
+		if manifest.Profile == "watchdog" && (findEvent(events, "lease_granted", cleanup, nil).Sequence == 0 ||
+			findEvent(events, "watchdog_expired", cleanup, nil).Sequence != 0) {
+			return metrics, "fail"
+		}
 		if len(successful) > 0 && deadlines.Misses == 0 && faultCount == 0 && stops == 0 && cleanup.Reason == "completed" {
 			return metrics, "pass"
 		}
 		return metrics, "fail"
+	}
+	if manifest.Scenario != "delayed-reply" {
+		return measureExtended(manifest, events, requests, cleanup, metrics)
 	}
 	if faultCount != 1 || fault.received.Sequence == 0 || fault.received.MonotonicNS > fault.fault.MonotonicNS ||
 		!sameProcess(fault.received, fault.fault) {
@@ -317,21 +324,38 @@ func measure(manifest Manifest, requests map[uint32]*requestTrace, cleanup Event
 		}
 		return metrics, "fail"
 	}
-	if fault.result.Kind != "request_timeout" || !observedBefore(fault.result, cleanup) ||
-		fault.result.MonotonicNS < fault.fault.MonotonicNS {
+	measured, result := measureApplicationStop(metrics, fault, fault.fault, "request_timeout", cleanup)
+	if result == "pass" && manifest.Profile == "watchdog" && manifest.Config.SensorTimeoutMS > manifest.Config.LeaseMS {
+		elapsed, overrun, ok := observedWatchdogWhileBlocked(events, requests, fault, uint64(manifest.Config.LeaseMS)*nsPerMS)
+		if !ok {
+			return measured, "fail"
+		}
+		measured.FaultToMotionStop, measured.WatchdogOverrun = &elapsed, &overrun
+	}
+	return measured, result
+}
+
+func measureApplicationStop(metrics Metrics, request *requestTrace, fault Event, resultKind string, cleanup Event) (Metrics, string) {
+	if request.result.Kind != resultKind || !observedBefore(request.result, cleanup) ||
+		!observedBefore(fault, request.result) {
 		return metrics, "fail"
 	}
-	detection := fault.result.MonotonicNS - fault.fault.MonotonicNS
+	detection := request.result.MonotonicNS - fault.MonotonicNS
 	metrics.FaultToDetection = &detection
-	if fault.stop.Sequence == 0 || !observedBefore(fault.stopped, cleanup) ||
-		fault.stop.MonotonicNS < fault.result.MonotonicNS || fault.stopped.MonotonicNS < fault.stop.MonotonicNS {
+	if !observedBefore(request.stopped, cleanup) || !observedBefore(request.result, request.stop) ||
+		!observedBefore(request.stop, request.stopped) {
 		return metrics, "fail"
 	}
-	stop := fault.stopped.MonotonicNS - fault.result.MonotonicNS
-	total := fault.stopped.MonotonicNS - fault.fault.MonotonicNS
+	stop := request.stopped.MonotonicNS - request.result.MonotonicNS
+	total := request.stopped.MonotonicNS - fault.MonotonicNS
 	metrics.DetectionToStop, metrics.FaultToStop = &stop, &total
-	if observedBefore(fault.ready, cleanup) && fault.ready.MonotonicNS >= fault.stopped.MonotonicNS {
-		recovery := fault.ready.MonotonicNS - fault.result.MonotonicNS
+	if sameProcess(request.transition, request.stopped) && observedBefore(request.stop, request.transition) &&
+		observedBefore(request.transition, request.stopped) {
+		motion := request.transition.MonotonicNS - fault.MonotonicNS
+		metrics.FaultToMotionStop = &motion
+	}
+	if observedBefore(request.ready, cleanup) && request.ready.MonotonicNS >= request.stopped.MonotonicNS {
+		recovery := request.ready.MonotonicNS - request.result.MonotonicNS
 		metrics.Recovery = &recovery
 	}
 	return metrics, "pass"

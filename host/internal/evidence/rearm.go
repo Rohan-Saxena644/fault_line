@@ -1,6 +1,6 @@
 package evidence
 
-func observedRearm(events []Event, requests map[uint32]*requestTrace, start, cleanup Event) bool {
+func observedRearm(manifest Manifest, events []Event, requests map[uint32]*requestTrace, start, cleanup Event) bool {
 	var accepted, rearmed Event
 	for _, event := range events {
 		if !observedBefore(event, cleanup) {
@@ -20,7 +20,11 @@ func observedRearm(events []Event, requests map[uint32]*requestTrace, start, cle
 		}
 	}
 	request := requests[accepted.Request]
-	if request == nil || request.fault.Sequence == 0 || request.result.Kind != "request_timeout" ||
+	result := "request_timeout"
+	if manifest.Scenario == "sensor-termination" || manifest.Scenario == "stale-reading" {
+		result = "sensor_unavailable"
+	}
+	if request == nil || request.fault.Sequence == 0 || request.result.Kind != result ||
 		accepted.Request != rearmed.Request || !sameProcess(accepted, start) || !sameProcess(rearmed, request.started) ||
 		!observedBefore(request.stopped, request.ready) || !observedBefore(request.ready, accepted) ||
 		!observedBefore(accepted, rearmed) {
@@ -65,6 +69,7 @@ func observedRearm(events []Event, requests map[uint32]*requestTrace, start, cle
 			}
 		}
 	}
-	return rejectedEarly && lateReply && held && moved && initial.Sequence != 0 && confirmed.Sequence != 0 &&
+	return rejectedEarly && (manifest.Scenario != "delayed-reply" || lateReply) && held && moved &&
+		initial.Sequence != 0 && confirmed.Sequence != 0 &&
 		initial.ReadingGen == confirmed.ReadingGen && confirmed.ReadingSeq > initial.ReadingSeq
 }

@@ -21,6 +21,9 @@ struct agent {
     uint32_t sequence;
     uint32_t forward_drops;
     uint32_t recovery_request;
+    uint64_t restart_sensor_at;
+    bool terminated[FL_ROLE_COUNT];
+    bool expected_kill[FL_ROLE_COUNT];
     unsigned reads;
     bool armed;
     bool output_broken;
@@ -37,7 +40,11 @@ static const char *const kinds[FL_KIND_COUNT] = {
     "sensor_reply", "fault_armed", "fault_applied", "late_reply", "request_timeout", "sensor_unavailable",
     "stale_rejected", "stop_request", "actuator_stop_ack", "actuator_state", "controller_state",
     "ready_to_rearm", "rearm_accepted", "rearm_rejected", "rearmed",
+    "receive_paused", "receive_resumed", "sensor_terminated", "controller_terminated", "sensor_connected",
+    "stale_sent", "lease_granted", "lease_rejected", "watchdog_expired", "actuator_stopped",
 };
+static const char *const scenarios[] = {"healthy", "delayed-reply", "delayed-receive", "sensor-termination",
+                                        "stale-reading", "controller-termination"};
 static const char *const states[] = {"starting", "running", "faulted", "stopped", "recovering", "ready-to-rearm"};
 static const char *const cleanup_reasons[] = {"completed", "harness_timeout", "user_stop", "agent_error"};
 static volatile sig_atomic_t interrupted;
@@ -50,7 +57,7 @@ static void interrupt(int signo)
 
 static bool forward(struct agent *agent, struct fl_event event)
 {
-    char detail[160] = "";
+    char detail[256] = "";
     if (event.request) {
         snprintf(detail, sizeof(detail), ",\"request_id\":%" PRIu32, event.request);
     }
@@ -70,9 +77,38 @@ static bool forward(struct agent *agent, struct fl_event event)
                  event.moving ? "true" : "false", event.value);
         break;
     case FL_SENSOR_REPLY:
+    case FL_STALE_REJECTED:
+    case FL_STALE_SENT:
         snprintf(detail + used, sizeof(detail) - used, ",\"position_mm\":%" PRIu32
-                 ",\"reading_seq\":%" PRIu32 ",\"reading_generation\":%" PRIu32,
-                 event.value, event.reading_seq, event.reading_generation);
+                 ",\"reading_seq\":%" PRIu32 ",\"reading_generation\":%" PRIu32 ",\"sampled_at_ns\":%" PRIu64,
+                 event.value, event.reading_seq, event.reading_generation, event.sampled_at);
+        break;
+    case FL_SENSOR_CONNECTED:
+        snprintf(detail + used, sizeof(detail) - used, ",\"reading_generation\":%" PRIu32, event.reading_generation);
+        break;
+    case FL_SENSOR_UNAVAILABLE: {
+        const char *error = event.value == ESRCH ? "ESRCH" : event.value == EBADF ? "EBADF" :
+                            event.value ? "other" : "invalid_reading";
+        snprintf(detail + used, sizeof(detail) - used, ",\"ipc_error\":\"%s\"", error);
+        break;
+    }
+    case FL_LEASE_GRANTED:
+        snprintf(detail + used, sizeof(detail) - used, ",\"lease_deadline_ns\":%" PRIu64 ",\"reading_seq\":%" PRIu32
+                 ",\"reading_generation\":%" PRIu32 ",\"sampled_at_ns\":%" PRIu64,
+                 event.lease_deadline, event.reading_seq, event.reading_generation, event.sampled_at);
+        break;
+    case FL_WATCHDOG_EXPIRED:
+        snprintf(detail + used, sizeof(detail) - used, ",\"lease_deadline_ns\":%" PRIu64, event.lease_deadline);
+        break;
+    case FL_SENSOR_TERMINATED:
+    case FL_CONTROLLER_TERMINATED:
+        snprintf(detail + used, sizeof(detail) - used, ",\"target_pid\":%ld,\"signal\":%d",
+                 (long)event.target_pid, event.signal);
+        break;
+    case FL_PROCESS_EXITED:
+        if (event.signal) {
+            snprintf(detail, sizeof(detail), ",\"signal\":%d", event.signal);
+        }
         break;
     default:
         break;
@@ -107,23 +143,48 @@ static bool supervisor_event(struct agent *agent, enum fl_kind kind, uint32_t va
     return forward(agent, fl_event(&agent->context, kind, 0, value));
 }
 
-static void child_event(struct agent *agent, enum fl_role role, enum fl_kind kind)
+static void child_event(struct agent *agent, enum fl_role role, enum fl_kind kind, int signo)
 {
     struct fl_event event = fl_event(&agent->context, kind, 0, 0);
     event.role = role;
     event.pid = agent->children[role].pid;
     event.generation = agent->children[role].generation;
+    event.signal = signo;
     forward(agent, event);
 }
 
-static void arm_delay(struct agent *agent)
+static bool sensor_termination(const struct agent *agent)
 {
-    if (agent->armed || agent->config.sensor_delay_ms == 0) {
+    return agent->config.scenario == FL_SENSOR_EXIT || agent->config.scenario == FL_STALE_READING;
+}
+
+static void arm_sensor_fault(struct agent *agent)
+{
+    if (agent->armed || (agent->config.scenario != FL_DELAY_REPLY && !sensor_termination(agent))) {
         return;
     }
     agent->armed = true;
     supervisor_event(agent, FL_FAULT_ARMED, 0);
     atomic_store_explicit(&agent->context.shared->delay_armed, 1, memory_order_release);
+}
+
+static bool terminate_child(struct agent *agent, enum fl_role role, enum fl_kind kind, uint32_t request)
+{
+    pid_t pid = agent->children[role].pid;
+    if (pid <= 0 || agent->terminated[role]) {
+        return false;
+    }
+    struct fl_event event = fl_event(&agent->context, kind, request, 0);
+    event.target_pid = pid;
+    event.signal = SIGKILL;
+    if (kill(pid, SIGKILL) == -1) {
+        perror("signal run child");
+        return false;
+    }
+    agent->terminated[role] = true;
+    agent->expected_kill[role] = true;
+    forward(agent, event);
+    return true;
 }
 
 static bool drain(struct agent *agent, bool accept_ready)
@@ -146,14 +207,32 @@ static bool drain(struct agent *agent, bool accept_ready)
         memcpy(&event, agent->packet, sizeof(event));
         agent->packet_size = 0;
         if (event.kind == FL_PROCESS_READY && accept_ready) {
-            agent->children[event.role].channel = (int)event.value;
+            struct fl_endpoint *child = &agent->children[event.role];
+            child->channel = (int)event.value;
+            if (event.role == FL_SENSOR && event.pid == child->pid && event.generation == child->generation) {
+                struct fl_shared *shared = agent->context.shared;
+                shared->sensors[child->generation - 1] = *child;
+                atomic_store_explicit(&shared->sensor_generation, child->generation, memory_order_release);
+            }
         }
         if (event.kind == FL_STOP_REQUEST) {
             agent->recovery_request = event.request;
         }
         forward(agent, event);
-        if (event.kind == FL_SENSOR_REPLY && accept_ready && ++agent->reads == 3 && agent->config.auto_inject) {
-            arm_delay(agent);
+        if (!accept_ready || !agent->config.auto_inject) {
+            continue;
+        }
+        if (event.kind == FL_SENSOR_REPLY && ++agent->reads == FL_FAULT_AFTER_READS) {
+            arm_sensor_fault(agent);
+        }
+        if (event.kind == FL_FAULT_APPLIED && sensor_termination(agent) &&
+            !terminate_child(agent, FL_SENSOR, FL_SENSOR_TERMINATED, event.request)) {
+            return false;
+        }
+        if (event.kind == FL_LEASE_GRANTED && agent->config.scenario == FL_CONTROLLER_EXIT &&
+            agent->reads >= FL_FAULT_AFTER_READS && !agent->terminated[FL_CONTROLLER] &&
+            !terminate_child(agent, FL_CONTROLLER, FL_CONTROLLER_TERMINATED, event.request)) {
+            return false;
         }
     }
     return true;
@@ -167,13 +246,21 @@ static bool alive(struct agent *agent)
         if (pid <= 0) {
             continue;
         }
-        pid_t reaped = waitpid(pid, NULL, WNOHANG);
+        int status;
+        pid_t reaped = waitpid(pid, &status, WNOHANG);
         if (reaped == pid || (reaped == -1 && errno == ECHILD)) {
+            int signo = reaped == pid && WIFSIGNALED(status) ? WTERMSIG(status) : 0;
             if (reaped == pid) {
-                child_event(agent, role, FL_PROCESS_EXITED);
+                child_event(agent, role, FL_PROCESS_EXITED, signo);
             }
             agent->children[role].pid = 0;
-            ok = false;
+            bool expected = agent->expected_kill[role] && signo == SIGKILL;
+            agent->expected_kill[role] = false;
+            if (expected && role == FL_SENSOR) {
+                atomic_store_explicit(&agent->context.shared->sensor_generation, 0, memory_order_release);
+                agent->restart_sensor_at = fl_now() + 300 * FL_NS_PER_MS;
+            }
+            ok = ok && expected;
         } else if (reaped == -1 && errno != EINTR) {
             ok = false;
         }
@@ -183,6 +270,7 @@ static bool alive(struct agent *agent)
 
 static bool spawn_child(struct agent *agent, enum fl_role role)
 {
+    uint32_t generation = agent->children[role].generation + 1;
     pid_t pid = fork();
     if (pid == 0) {
         signal(SIGTERM, SIG_DFL);
@@ -193,11 +281,12 @@ static bool spawn_child(struct agent *agent, enum fl_role role)
         close(STDOUT_FILENO);
         struct fl_context context = agent->context;
         context.role = role;
+        context.generation = generation;
         int result;
         switch (role) {
         case FL_SENSOR: result = fl_sensor(&context); break;
         case FL_ACTUATOR: result = fl_actuator(&context); break;
-        default: result = fl_controller(&context, agent->children[FL_SENSOR], agent->children[FL_ACTUATOR]); break;
+        default: result = fl_controller(&context, agent->children[FL_ACTUATOR]); break;
         }
         _exit(result);
     }
@@ -205,8 +294,8 @@ static bool spawn_child(struct agent *agent, enum fl_role role)
         perror("fork");
         return false;
     }
-    agent->children[role] = (struct fl_endpoint){.pid = pid, .channel = -1, .generation = 1};
-    child_event(agent, role, FL_PROCESS_STARTED);
+    agent->children[role] = (struct fl_endpoint){.pid = pid, .channel = -1, .generation = generation};
+    child_event(agent, role, FL_PROCESS_STARTED, 0);
     return true;
 }
 
@@ -223,7 +312,7 @@ static bool read_command(struct agent *agent)
                 return false;
             }
             if (agent->command_size == 5 && memcmp(agent->command, "delay", 5) == 0) {
-                arm_delay(agent);
+                arm_sensor_fault(agent);
             }
             if (agent->command_size == 5 && memcmp(agent->command, "rearm", 5) == 0) {
                 unsigned available = FL_REARM_AVAILABLE;
@@ -251,7 +340,13 @@ static enum fl_cleanup run_children(struct agent *agent, uint64_t limit)
         if (!alive(agent) || agent->output_broken) {
             return FL_AGENT_ERROR;
         }
-        if (agent->children[FL_CONTROLLER].pid == 0 && agent->children[FL_SENSOR].channel >= 0 &&
+        if (agent->restart_sensor_at && fl_now() >= agent->restart_sensor_at) {
+            agent->restart_sensor_at = 0;
+            if (!spawn_child(agent, FL_SENSOR)) {
+                return FL_AGENT_ERROR;
+            }
+        }
+        if (agent->children[FL_CONTROLLER].generation == 0 && agent->children[FL_SENSOR].channel >= 0 &&
             agent->children[FL_ACTUATOR].channel >= 0 && !spawn_child(agent, FL_CONTROLLER)) {
             return FL_AGENT_ERROR;
         }
@@ -272,10 +367,11 @@ static enum fl_cleanup run_children(struct agent *agent, uint64_t limit)
     if (interrupted) {
         return FL_USER_STOP;
     }
-    if (agent->children[FL_CONTROLLER].pid <= 0) {
+    if (agent->children[FL_CONTROLLER].generation == 0 ||
+        (agent->children[FL_CONTROLLER].pid <= 0 && !agent->terminated[FL_CONTROLLER])) {
         return FL_AGENT_ERROR;
     }
-    return agent->config.sensor_delay_ms ? FL_HARNESS_TIMEOUT : FL_COMPLETED;
+    return agent->config.scenario == FL_HEALTHY ? FL_COMPLETED : FL_HARNESS_TIMEOUT;
 }
 
 static bool cleanup_children(struct agent *agent)
@@ -299,7 +395,7 @@ static bool cleanup_children(struct agent *agent)
             if (!pending) {
                 return true;
             }
-            fl_sleep(5);
+            (void)fl_sleep(5);
         } while (fl_now() < limit);
     }
     return false;
@@ -325,6 +421,8 @@ static int supervise(struct agent *agent)
     }
     atomic_init(&shared->delay_armed, 0);
     atomic_init(&shared->rearm, FL_REARM_UNAVAILABLE);
+    atomic_init(&shared->sensor_generation, 0);
+    atomic_init(&shared->retired_reading_available, 0);
     agent->context = (struct fl_context){
         .config = &agent->config, .shared = shared, .events = agent->pipe[1], .role = FL_SUPERVISOR, .generation = 1,
     };
@@ -368,6 +466,24 @@ static bool number(const char *s, unsigned *value)
     return true;
 }
 
+static bool configure_fault(struct fl_config *config, const char *scenario, const char *lease)
+{
+    size_t index = 0;
+    while (index < sizeof(scenarios) / sizeof(*scenarios) && strcmp(scenario, scenarios[index]) != 0) {
+        ++index;
+    }
+    if (index == sizeof(scenarios) / sizeof(*scenarios) || !number(lease, &config->lease_ms)) {
+        return false;
+    }
+    config->scenario = (enum fl_scenario)index;
+    bool timed_fault = config->scenario == FL_DELAY_REPLY || config->scenario == FL_DELAY_RECEIVE;
+    return timed_fault == (config->sensor_delay_ms != 0) &&
+        (config->scenario <= FL_DELAY_REPLY || (config->auto_inject && config->sensor_timeout_ms)) &&
+        (config->scenario != FL_CONTROLLER_EXIT || config->lease_ms) &&
+        (!config->lease_ms || (config->sensor_timeout_ms && config->lease_ms >= 200 &&
+                              config->lease_ms <= 5000 && config->lease_ms < config->run_limit_ms));
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "identify") == 0) {
@@ -385,16 +501,21 @@ int main(int argc, char **argv)
     }
     struct agent agent = {0};
     struct fl_config *config = &agent.config;
-    if (argc != 7 || strcmp(argv[1], "run") != 0 || !*argv[2] || strlen(argv[2]) > FL_RUN_ID_MAX ||
+    if ((argc != 7 && argc != 9) || strcmp(argv[1], "run") != 0 || !*argv[2] || strlen(argv[2]) > FL_RUN_ID_MAX ||
         strspn(argv[2], "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_") != strlen(argv[2]) ||
         !number(argv[3], &config->sensor_timeout_ms) || !number(argv[4], &config->sensor_delay_ms) ||
         !number(argv[5], &config->run_limit_ms) || config->run_limit_ms == 0 ||
         config->sensor_timeout_ms >= config->run_limit_ms ||
         (strcmp(argv[6], "auto") != 0 && strcmp(argv[6], "manual") != 0)) {
-        fprintf(stderr, "Usage: %s identify | run ID TIMEOUT_MS DELAY_MS LIMIT_MS auto|manual\n", argv[0]);
+        fprintf(stderr, "Usage: %s identify | run ID TIMEOUT_MS DELAY_MS LIMIT_MS auto|manual [SCENARIO LEASE_MS]\n", argv[0]);
         return 2;
     }
     strcpy(config->id, argv[2]);
     config->auto_inject = strcmp(argv[6], "auto") == 0;
+    if (!configure_fault(config, argc == 9 ? argv[7] : (config->sensor_delay_ms ? "delayed-reply" : "healthy"),
+                         argc == 9 ? argv[8] : "0")) {
+        fprintf(stderr, "Invalid scenario, delay, or lease\n");
+        return 2;
+    }
     return supervise(&agent);
 }

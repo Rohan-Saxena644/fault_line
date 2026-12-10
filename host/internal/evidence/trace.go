@@ -32,6 +32,7 @@ type Config struct {
 	RunLimitMS      uint32 `json:"run_limit_ms"`
 	SensorDelayMS   uint32 `json:"sensor_delay_ms"`
 	SensorTimeoutMS uint32 `json:"sensor_timeout_ms"`
+	LeaseMS         uint32 `json:"lease_ms,omitempty"`
 	RearmCheck      bool   `json:"rearm_check,omitempty"`
 }
 
@@ -64,6 +65,11 @@ type Event struct {
 	PositionMM    *uint32 `json:"position_mm,omitempty"`
 	ReadingSeq    uint32  `json:"reading_seq,omitempty"`
 	ReadingGen    uint32  `json:"reading_generation,omitempty"`
+	LeaseDeadline uint64  `json:"lease_deadline_ns,omitempty"`
+	SampledAt     uint64  `json:"sampled_at_ns,omitempty"`
+	TargetPID     int32   `json:"target_pid,omitempty"`
+	Signal        uint32  `json:"signal,omitempty"`
+	IPCError      string  `json:"ipc_error,omitempty"`
 }
 
 func decode(data []byte, destination any) error {
@@ -131,28 +137,46 @@ func (config Config) Validate(scenario, profile string) error {
 		if config.SensorTimeoutMS != 0 {
 			return errors.New("baseline profile must disable the sensor timeout")
 		}
-	case "protected":
+	case "protected", "watchdog":
 		if config.SensorTimeoutMS == 0 || config.SensorTimeoutMS >= config.RunLimitMS {
 			return errors.New("protected profile sensor timeout must be positive and shorter than the run limit")
 		}
 	default:
-		return errors.New("profile must be baseline or protected")
+		return errors.New("profile must be baseline, protected, or watchdog")
+	}
+	if profile == "watchdog" {
+		if config.LeaseMS < 200 || config.LeaseMS > 5000 || config.LeaseMS >= config.RunLimitMS {
+			return errors.New("watchdog lease must be between 200 and 5000 ms and shorter than the run limit")
+		}
+	} else if config.LeaseMS != 0 {
+		return errors.New("only the watchdog profile can enable a lease")
 	}
 	switch scenario {
-	case "healthy":
+	case "healthy", "sensor-termination", "stale-reading", "controller-termination":
 		if config.SensorDelayMS != 0 {
-			return errors.New("healthy scenario must leave the sensor delay disabled")
+			return errors.New("this scenario must leave the sensor delay disabled")
 		}
-	case "delayed-reply":
+	case "delayed-reply", "delayed-receive":
 		if config.SensorDelayMS <= config.DeadlineMS || config.SensorDelayMS > 60000 {
 			return errors.New("sensor delay must exceed the deadline and be at most 60000 ms")
 		}
 	default:
-		return errors.New("scenario must be healthy or delayed-reply")
+		return errors.New("unknown fault scenario")
 	}
-	if config.RearmCheck && (scenario != "delayed-reply" || profile != "protected" ||
-		config.RunLimitMS < config.SensorDelayMS+RearmHoldNS/nsPerMS+1000) {
-		return errors.New("rearm check requires a protected delayed-reply run with time for recovery and a stopped hold")
+	if scenario == "controller-termination" && profile != "watchdog" {
+		return errors.New("controller termination requires the watchdog profile")
+	}
+	if profile == "baseline" && scenario != "healthy" && scenario != "delayed-reply" {
+		return errors.New("baseline supports healthy and delayed-reply runs")
+	}
+	if config.RearmCheck {
+		switch scenario {
+		case "delayed-reply", "sensor-termination", "stale-reading":
+			if profile != "baseline" && config.RunLimitMS >= config.SensorDelayMS+RearmHoldNS/nsPerMS+1000 {
+				return nil
+			}
+		}
+		return errors.New("rearm check requires a recoverable protected fault with time for a stopped hold")
 	}
 	return nil
 }
@@ -166,18 +190,18 @@ func (e Event) validate(runID string) error {
 	switch e.Kind {
 	case "run_started", "run_ended", "cleanup_started", "fault_armed", "rearm_rejected":
 		process = "supervisor"
-	case "rearm_accepted":
+	case "rearm_accepted", "sensor_terminated", "controller_terminated":
 		process, request = "supervisor", true
 	case "process_started", "process_ready", "process_exited":
 		if e.Process != "sensor" && e.Process != "controller" && e.Process != "actuator" {
 			return errors.New("process lifecycle event must identify a conveyor process")
 		}
 		process = e.Process
-	case "sensor_request", "sensor_reply", "request_timeout", "sensor_unavailable", "stale_rejected", "stop_request", "ready_to_rearm", "rearmed":
+	case "sensor_request", "sensor_reply", "request_timeout", "sensor_unavailable", "stale_rejected", "stop_request", "ready_to_rearm", "rearmed", "sensor_connected":
 		process, request = "controller", true
-	case "request_received", "fault_applied", "late_reply":
+	case "request_received", "fault_applied", "late_reply", "receive_paused", "receive_resumed", "stale_sent":
 		process, request = "sensor", true
-	case "actuator_stop_ack":
+	case "actuator_stop_ack", "actuator_stopped", "lease_granted", "lease_rejected", "watchdog_expired":
 		process, request = "actuator", true
 	case "controller_state":
 		process = "controller"
@@ -211,15 +235,40 @@ func (e Event) validate(runID string) error {
 	if (e.Kind == "actuator_state") != (e.Moving != nil) {
 		return errors.New("actuator state must carry a motion flag")
 	}
-	if e.PositionMM != nil && (*e.PositionMM >= 2000 || (e.Kind != "actuator_state" && e.Kind != "sensor_reply")) {
+	reading := e.Kind == "sensor_reply" || e.Kind == "stale_rejected" || e.Kind == "stale_sent"
+	if e.PositionMM != nil && (*e.PositionMM >= 2000 || (e.Kind != "actuator_state" && !reading)) {
 		return errors.New("invalid belt position field")
 	}
 	if e.Kind == "actuator_state" && e.PositionMM == nil {
 		return errors.New("actuator state must carry a belt position")
 	}
-	if (e.ReadingSeq != 0 || e.ReadingGen != 0) &&
-		(e.Kind != "sensor_reply" || e.ReadingSeq == 0 || e.ReadingGen == 0 || e.PositionMM == nil) {
+	if e.Kind == "sensor_connected" {
+		if e.ReadingGen == 0 || e.ReadingSeq != 0 {
+			return errors.New("sensor connection must identify its generation")
+		}
+	} else if e.Kind == "lease_granted" {
+		if e.ReadingSeq == 0 || e.ReadingGen == 0 || e.SampledAt == 0 || e.LeaseDeadline <= e.SampledAt {
+			return errors.New("lease grant must identify the reading and its deadline")
+		}
+	} else if (e.ReadingSeq != 0 || e.ReadingGen != 0 || e.Kind == "stale_sent") &&
+		(!reading || e.ReadingSeq == 0 || e.ReadingGen == 0 || e.PositionMM == nil) {
 		return errors.New("invalid sensor reading identity")
+	}
+	if (e.Kind == "stale_sent" && e.SampledAt == 0) || (e.SampledAt != 0 &&
+		((!reading && e.Kind != "lease_granted") || e.SampledAt > e.MonotonicNS)) {
+		return errors.New("invalid reading timestamp")
+	}
+	if (e.Kind == "lease_granted" || e.Kind == "watchdog_expired") != (e.LeaseDeadline > 0) {
+		return errors.New("invalid lease deadline field")
+	}
+	termination := e.Kind == "sensor_terminated" || e.Kind == "controller_terminated"
+	if (termination && (e.TargetPID <= 0 || e.Signal == 0)) ||
+		(!termination && (e.TargetPID != 0 || (e.Kind != "process_exited" && e.Signal != 0))) {
+		return errors.New("invalid termination fields")
+	}
+	if e.IPCError != "" && (e.Kind != "sensor_unavailable" ||
+		(e.IPCError != "ESRCH" && e.IPCError != "EBADF" && e.IPCError != "other" && e.IPCError != "invalid_reading")) {
+		return errors.New("invalid IPC error field")
 	}
 	return nil
 }

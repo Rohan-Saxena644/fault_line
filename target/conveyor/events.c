@@ -20,11 +20,16 @@ uint64_t fl_now(void)
     return (uint64_t)now.tv_sec * UINT64_C(1000000000) + (uint64_t)now.tv_nsec;
 }
 
-void fl_sleep(unsigned ms)
+int fl_sleep(unsigned ms)
 {
     struct timespec remaining = { .tv_sec = ms / 1000, .tv_nsec = (long)(ms % 1000) * 1000000L };
-    while (nanosleep(&remaining, &remaining) == -1 && errno == EINTR) {
+    while (nanosleep(&remaining, &remaining) == -1) {
+        if (errno != EINTR) {
+            perror("nanosleep");
+            return -1;
+        }
     }
+    return 0;
 }
 
 struct fl_event fl_event(const struct fl_context *ctx, enum fl_kind kind, uint32_t request, uint32_t value)

@@ -89,17 +89,18 @@ func runLive(ctx context.Context, args []string) error {
 	var options runner.Options
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	conn := runFlags(flags, &options)
-	flags.StringVar(&options.Scenario, "scenario", "delayed-reply", "healthy or delayed-reply")
-	flags.StringVar(&options.Profile, "profile", "protected", "baseline or protected")
+	flags.StringVar(&options.Scenario, "scenario", "delayed-reply", "healthy, delayed-reply, delayed-receive, sensor-termination, stale-reading, or controller-termination")
+	flags.StringVar(&options.Profile, "profile", "protected", "baseline, protected, or watchdog")
 	flags.BoolVar(&options.Manual, "manual", false, "accept delay, rearm, and stop on stdin")
 	limit := flags.Uint("limit-ms", 0, "override the target supervisor run limit")
 	delay := flags.Uint("delay-ms", 0, "override the sensor fault delay")
 	deadline := flags.Uint("deadline-ms", 0, "override the application deadline")
 	timeout := flags.Uint("timeout-ms", 0, "override the Protected sensor IPC timeout")
+	lease := flags.Uint("lease-ms", 0, "override the Watchdog motion lease duration")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
-	if *limit > 60000 || *delay > 60000 || *deadline > 60000 || *timeout > 60000 {
+	if *limit > 60000 || *delay > 60000 || *deadline > 60000 || *timeout > 60000 || *lease > 60000 {
 		return errors.New("timing values must be at most 60000 ms")
 	}
 	options.Config = runner.Defaults(options.Scenario, options.Profile)
@@ -114,6 +115,9 @@ func runLive(ctx context.Context, args []string) error {
 	}
 	if *timeout > 0 {
 		options.Config.SensorTimeoutMS = uint32(*timeout)
+	}
+	if *lease > 0 {
+		options.Config.LeaseMS = uint32(*lease)
 	}
 	if options.Manual {
 		options.Commands = manualCommands(ctx)

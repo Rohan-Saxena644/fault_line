@@ -31,20 +31,22 @@ type trial struct {
 }
 
 type cohort struct {
-	Case            acceptanceCase      `json:"case"`
-	Attempts        int                 `json:"attempts"`
-	Complete        int                 `json:"complete_runs"`
-	Passed          int                 `json:"passed_runs"`
-	Deadlines       *evidence.Deadlines `json:"deadlines"`
-	FaultToDetect   *evidence.Latency   `json:"fault_to_detection"`
-	DetectionToStop *evidence.Latency   `json:"detection_to_stop"`
-	FaultToStop     *evidence.Latency   `json:"fault_to_stop"`
-	Recovery        *evidence.Latency   `json:"recovery"`
+	Case              acceptanceCase      `json:"case"`
+	Attempts          int                 `json:"attempts"`
+	Complete          int                 `json:"complete_runs"`
+	Passed            int                 `json:"passed_runs"`
+	Deadlines         *evidence.Deadlines `json:"deadlines"`
+	FaultToDetect     *evidence.Latency   `json:"fault_to_detection"`
+	DetectionToStop   *evidence.Latency   `json:"detection_to_stop"`
+	FaultToStop       *evidence.Latency   `json:"fault_to_stop"`
+	FaultToMotionStop *evidence.Latency   `json:"fault_to_motion_stop"`
+	WatchdogOverrun   *evidence.Latency   `json:"watchdog_overrun"`
+	Recovery          *evidence.Latency   `json:"recovery"`
 }
 
 func summarize(c acceptanceCase, trials []trial) cohort {
 	summary := cohort{Case: c}
-	var detection, afterDetection, total, recovery []uint64
+	var detection, afterDetection, total, motion, watchdog, recovery []uint64
 	for _, t := range trials {
 		if t.Case != c {
 			continue
@@ -76,6 +78,12 @@ func summarize(c acceptanceCase, trials []trial) cohort {
 		if m.FaultToStop != nil {
 			total = append(total, *m.FaultToStop)
 		}
+		if m.FaultToMotionStop != nil {
+			motion = append(motion, *m.FaultToMotionStop)
+		}
+		if m.WatchdogOverrun != nil {
+			watchdog = append(watchdog, *m.WatchdogOverrun)
+		}
 		if m.Recovery != nil {
 			recovery = append(recovery, *m.Recovery)
 		}
@@ -83,6 +91,8 @@ func summarize(c acceptanceCase, trials []trial) cohort {
 	summary.FaultToDetect = evidence.SummarizeLatencies(detection)
 	summary.DetectionToStop = evidence.SummarizeLatencies(afterDetection)
 	summary.FaultToStop = evidence.SummarizeLatencies(total)
+	summary.FaultToMotionStop = evidence.SummarizeLatencies(motion)
+	summary.WatchdogOverrun = evidence.SummarizeLatencies(watchdog)
 	summary.Recovery = evidence.SummarizeLatencies(recovery)
 	return summary
 }
@@ -93,6 +103,7 @@ func accept(ctx context.Context, args []string) error {
 	conn := runFlags(flags, &options)
 	repeat := flags.Int("repeat", 1, "number of matched baseline and protected trials (1–20)")
 	probeTranscript := flags.String("probe-transcript", "", "native IPC probe transcript to save beside the acceptance report")
+	phaseB := flags.Bool("phase-b", false, "also run watchdog, delayed receive, sensor restart, stale reading, and controller termination")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
@@ -118,6 +129,28 @@ func accept(ctx context.Context, args []string) error {
 	}
 	cases[3].Config.RunLimitMS = 5000
 	cases[3].Config.RearmCheck = true
+	if *phaseB {
+		for _, c := range []struct {
+			name, scenario, profile string
+			rearm                   bool
+			timeoutMS               uint32
+		}{
+			{"watchdog-healthy", "healthy", "watchdog", false, 0},
+			{"watchdog-delay", "delayed-reply", "watchdog", false, 0},
+			{"watchdog-blocked-controller", "delayed-reply", "watchdog", false, 800},
+			{"protected-delayed-receive", "delayed-receive", "protected", false, 0},
+			{"protected-sensor-restart", "sensor-termination", "protected", true, 0},
+			{"watchdog-stale-reading", "stale-reading", "watchdog", true, 0},
+			{"watchdog-controller-termination", "controller-termination", "watchdog", false, 0},
+		} {
+			config := runner.Defaults(c.scenario, c.profile)
+			config.RearmCheck = c.rearm
+			if c.timeoutMS != 0 {
+				config.SensorTimeoutMS = c.timeoutMS
+			}
+			cases = append(cases, acceptanceCase{Name: c.name, Scenario: c.scenario, Profile: c.profile, Config: config})
+		}
+	}
 	var report struct {
 		RequestedPairs  int      `json:"requested_pairs"`
 		ProbeTranscript string   `json:"probe_transcript,omitempty"`
@@ -161,7 +194,14 @@ func accept(ctx context.Context, args []string) error {
 		canContinue = runCase(cases[1], i) && runCase(cases[2], i)
 	}
 	if canContinue {
-		runCase(cases[3], 1)
+		canContinue = runCase(cases[3], 1)
+	}
+	if canContinue && len(failures) == 0 {
+		for _, c := range cases[4:] {
+			if !runCase(c, 1) {
+				break
+			}
+		}
 	}
 	for _, c := range cases {
 		report.Summary = append(report.Summary, summarize(c, report.Trials))

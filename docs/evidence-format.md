@@ -52,3 +52,18 @@ Healthy requires a successful reply, no observed deadline miss, no fault or stop
 The longer Protected rearm check requires an early rejected command, the sensor's late reply record, a fresh reading before readiness, at least 400 ms of observed stopped motion after readiness, an accepted rearm, a newer reading in the same generation, and observed resumed motion. A missing event or a movement sample after the stop acknowledgment and before command acceptance fails the rearm assertion on a complete trace.
 
 For repeated comparisons, `acceptance.json` keeps every attempted case and points to its full report. When invoked through `scripts/accept-qnx.sh`, it also points to `ipc-probe.txt` in the same directory. The transcript preserves the probe build, target identity, and IPC outcomes that preceded deployment. Separate distributions for each case show the number of contributing runs, minimum, nearest-rank p50 and p95, and maximum. Timing distributions use complete passing runs with a measured value. An absent sample set stays `null`.
+
+## Watchdog and extended fault records
+
+`watchdog` adds `lease_ms` to the run configuration. Phase B preserves the earlier record format and adds these event kinds and fields.
+
+| Event | Evidence |
+| --- | --- |
+| `receive_paused` and `receive_resumed` | Target-clock interval during which the sensor intentionally calls no receive function. The request ID identifies the read expected to time out in SEND. |
+| `sensor_terminated` and `controller_terminated` | Supervisor signal to the recorded `target_pid`. The matching `process_exited` record carries the terminating `signal` when a child died by signal. |
+| `sensor_unavailable` and `sensor_connected` | Connection failures can carry `ipc_error`. A new connection identifies `reading_generation`. QNX `ESRCH` and `EBADF` are recorded distinctly. |
+| `stale_sent` and `stale_rejected` | Correlate the obsolete payload using request ID, reading generation, reading sequence, and original `sampled_at_ns`. |
+| `lease_granted` and `lease_rejected` | Actuator acceptance or rejection of a motion authorization. Each grant carries the reading identity, sample time, and absolute `lease_deadline_ns`. |
+| `actuator_stopped` and `watchdog_expired` | A transition to stopped due to an application request or lease expiry. Expiry identifies the last lease request and deadline. A subsequent `actuator_state` sample observes the resulting motion. |
+
+`fault_to_motion_stop_ns` measures from the fault to the recorded actuator transition. For a process termination the fault timestamp is sampled just before the supervisor's successful signal call. `watchdog_overrun_ns` is the expiry transition timestamp minus the recorded absolute deadline. The existing `detection_to_stop_ns` and `fault_to_stop_ns` still use the actuator's observed IPC acknowledgment and can be unavailable in watchdog-only stops. This keeps simulated motion, `MsgReply()` completion, and the next actuator sample independently visible.
