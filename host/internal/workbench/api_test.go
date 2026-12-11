@@ -50,8 +50,12 @@ func TestOperatorCommandsAreIdempotent(t *testing.T) {
 		t.Fatal("run did not start")
 	}
 	path := "/api/runs/" + options.RunID
-	if response := request(handler, http.MethodGet, path, ""); !strings.Contains(response.Body.String(), `"recorded":false`) {
+	if response := request(handler, http.MethodGet, path, ""); !strings.Contains(response.Body.String(), `"recorded":false`) ||
+		!strings.Contains(response.Body.String(), `"manual":true`) {
 		t.Fatalf("run not marked live: %s", response.Body.String())
+	}
+	if response := request(handler, http.MethodGet, "/api/runs/active", ""); !strings.Contains(response.Body.String(), options.RunID) {
+		t.Fatalf("active run not discoverable: %s", response.Body)
 	}
 	if second := request(handler, http.MethodPost, "/api/runs", payload); second.Code != http.StatusConflict {
 		t.Fatalf("parallel run accepted: %s", second.Body.String())
@@ -68,6 +72,9 @@ func TestOperatorCommandsAreIdempotent(t *testing.T) {
 	if err := a.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if response := request(handler, http.MethodGet, "/api/runs/active", ""); !strings.Contains(response.Body.String(), `"run_id":""`) {
+		t.Fatalf("finished run still active: %s", response.Body)
+	}
 	ended := request(handler, http.MethodPost, path+"/commands", `{"command_id":2,"action":"stop"}`)
 	if ended.Code != http.StatusConflict {
 		t.Fatalf("ended run accepted a new command: %s", ended.Body)
@@ -77,15 +84,15 @@ func TestOperatorCommandsAreIdempotent(t *testing.T) {
 func TestRecordedRunPreservesTargetTimestamp(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	root := t.TempDir()
-	dir := filepath.Join(root, id)
-	if err := os.Mkdir(dir, 0700); err != nil {
+	dir := filepath.Join(root, "acceptance-test", id)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	m := evidence.Manifest{Schema: 1, RunID: id, Source: "fixture", Scenario: "healthy", Profile: "protected", Config: runner.Defaults("healthy", "protected")}
 	if err := runner.WriteJSON(filepath.Join(dir, "manifest.json"), m); err != nil {
 		t.Fatal(err)
 	}
-	const monoNS = 9000000915
+	const monoNS = 9007199254740997
 	event := evidence.Event{RunID: id, Process: "supervisor", PID: 1, Generation: 1, Sequence: 1, Kind: "run_started", MonotonicNS: monoNS}
 	if err := runner.WriteJSON(filepath.Join(dir, "report.json"), evidence.Analyze(m, []evidence.Event{event})); err != nil {
 		t.Fatal(err)
@@ -98,6 +105,9 @@ func TestRecordedRunPreservesTargetTimestamp(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(context.Background(), runner.Connection{}, runner.Options{Directory: root}).Handler()
+	if response := request(handler, http.MethodGet, "/api/runs", ""); !strings.Contains(response.Body.String(), id) {
+		t.Fatalf("acceptance recording missing from list: %s", response.Body)
+	}
 	path := "/api/runs/" + id
 	recorded := request(handler, http.MethodGet, path, "")
 	var playback snapshot
@@ -108,6 +118,12 @@ func TestRecordedRunPreservesTargetTimestamp(t *testing.T) {
 	export := request(handler, http.MethodGet, path+"/export", "")
 	if export.Code != http.StatusOK || !strings.Contains(export.Body.String(), `"complete": false`) {
 		t.Fatalf("incomplete report export: %s", export.Body)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "events.ndjson"), append(line, []byte("\n{bad event}\n")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if response := request(handler, http.MethodGet, path, ""); !strings.Contains(response.Body.String(), `"trace_error":`) {
+		t.Fatalf("malformed event was not exposed: %s", response.Body)
 	}
 }
 

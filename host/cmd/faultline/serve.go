@@ -21,9 +21,6 @@ func serve(ctx context.Context, args []string) error {
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
-	if conn.Destination == "" {
-		return errors.New("provide the target with -ssh")
-	}
 	host, port, err := net.SplitHostPort(*listen)
 	if err != nil || !workbench.IsLoopback(host) {
 		return errors.New("listen address must be loopback, including a port")
@@ -46,7 +43,7 @@ func serve(ctx context.Context, args []string) error {
 	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	fmt.Printf("FaultLine API listening at http://%s\n", listener.Addr())
+	fmt.Printf("FaultLine listening at http://%s\n", listener.Addr())
 	select {
 	case err := <-done:
 		return err

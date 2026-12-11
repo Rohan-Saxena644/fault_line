@@ -2,6 +2,7 @@
 /runs/
 /web/node_modules/
 /web/dist/
+/host/internal/workbench/dist/
 *.qcow2
 *.vmdk
 *.img

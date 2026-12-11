@@ -34,6 +34,7 @@ type API struct {
 type job struct {
 	id       string
 	started  time.Time
+	manual   bool
 	commands chan string
 	seen     map[uint32]string
 	err      string
@@ -50,15 +51,17 @@ type runRequest struct {
 }
 
 type snapshot struct {
-	RunID     string             `json:"run_id"`
-	Status    string             `json:"status"`
-	Recorded  bool               `json:"recorded"`
-	Started   *time.Time         `json:"started_at,omitempty"`
-	Telemetry *time.Time         `json:"last_event_written_at,omitempty"`
-	LastSeq   uint32             `json:"last_seq"`
-	Events    []evidence.Event   `json:"events"`
-	Manifest  *evidence.Manifest `json:"manifest,omitempty"`
-	Error     string             `json:"error,omitempty"`
+	RunID      string             `json:"run_id"`
+	Status     string             `json:"status"`
+	Recorded   bool               `json:"recorded"`
+	Manual     bool               `json:"manual,omitempty"`
+	Started    *time.Time         `json:"started_at,omitempty"`
+	Telemetry  *time.Time         `json:"last_event_written_at,omitempty"`
+	LastSeq    uint32             `json:"last_seq"`
+	Events     []evidence.Event   `json:"events"`
+	Manifest   *evidence.Manifest `json:"manifest,omitempty"`
+	Error      string             `json:"error,omitempty"`
+	TraceError string             `json:"trace_error,omitempty"`
 }
 
 func New(ctx context.Context, conn runner.Connection, options runner.Options) *API {
@@ -78,9 +81,11 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/target", a.target)
 	mux.HandleFunc("GET /api/runs", a.list)
 	mux.HandleFunc("POST /api/runs", a.start)
+	mux.HandleFunc("GET /api/runs/active", a.activeRun)
 	mux.HandleFunc("GET /api/runs/{run}", a.snapshot)
 	mux.HandleFunc("GET /api/runs/{run}/export", a.export)
 	mux.HandleFunc("POST /api/runs/{run}/commands", a.command)
+	serveWorkbench(mux, workbenchAssets())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil {
@@ -143,6 +148,10 @@ func body(w http.ResponseWriter, r *http.Request, destination any) bool {
 }
 
 func (a *API) target(w http.ResponseWriter, r *http.Request) {
+	if a.conn.Destination == "" {
+		jsonResponse(w, http.StatusOK, map[string]any{"connected": false, "error": "No QNX SSH target configured."})
+		return
+	}
 	target, err := a.conn.Check(r.Context())
 	if err != nil {
 		jsonResponse(w, http.StatusOK, map[string]any{"connected": false, "error": err.Error()})
@@ -183,7 +192,7 @@ func (a *API) start(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusConflict, "a run is active or the server is shutting down")
 		return
 	}
-	current := &job{id: id, started: time.Now().UTC(), commands: make(chan string, 8), seen: make(map[uint32]string), done: make(chan struct{})}
+	current := &job{id: id, started: time.Now().UTC(), manual: options.Manual, commands: make(chan string, 8), seen: make(map[uint32]string), done: make(chan struct{})}
 	a.active = current
 	a.mu.Unlock()
 	options.RunID, options.Commands = id, current.commands
@@ -204,6 +213,16 @@ func (a *API) execute(current *job, options runner.Options) {
 	}
 	a.active, a.last = nil, current
 	close(current.done)
+}
+
+func (a *API) activeRun(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	var id string
+	if a.active != nil {
+		id = a.active.id
+	}
+	a.mu.Unlock()
+	jsonResponse(w, http.StatusOK, map[string]string{"run_id": id})
 }
 
 func validRunID(id string) bool {
@@ -278,12 +297,14 @@ func (a *API) snapshot(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s := snapshot{RunID: id, Status: "ended", Events: []evidence.Event{}}
-	manifest, _ := readManifest(a.options.Directory, id)
+	directory := runDirectory(a.options.Directory, id)
+	manifest, _ := readManifest(directory)
 	s.Manifest = manifest
 	s.Recorded = manifest != nil
 	a.mu.Lock()
 	if a.active != nil && a.active.id == id {
 		s.Status, s.Recorded, s.Started = "live", false, &a.active.started
+		s.Manual = a.active.manual
 	} else if a.last != nil && a.last.id == id {
 		s.Error, s.Started = a.last.err, &a.last.started
 	}
@@ -292,12 +313,15 @@ func (a *API) snapshot(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "unknown run")
 		return
 	}
-	if file, err := os.Open(filepath.Join(a.options.Directory, id, "events.ndjson")); err == nil {
+	if file, err := os.Open(filepath.Join(directory, "events.ndjson")); err == nil {
 		if info, err := file.Stat(); err == nil && info.Size() > 0 {
 			modified := info.ModTime().UTC()
 			s.Telemetry = &modified
 		}
-		events, _ := evidence.ReadEvents(file, id)
+		events, err := evidence.ReadEvents(file, id)
+		if err != nil {
+			s.TraceError = err.Error()
+		}
 		_ = file.Close()
 		for _, event := range events {
 			s.LastSeq = event.Sequence
@@ -309,8 +333,8 @@ func (a *API) snapshot(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, s)
 }
 
-func readManifest(root, id string) (*evidence.Manifest, error) {
-	file, err := os.Open(filepath.Join(root, id, "manifest.json"))
+func readManifest(directory string) (*evidence.Manifest, error) {
+	file, err := os.Open(filepath.Join(directory, "manifest.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -323,17 +347,18 @@ func readManifest(root, id string) (*evidence.Manifest, error) {
 }
 
 func (a *API) list(w http.ResponseWriter, r *http.Request) {
-	entries, err := os.ReadDir(a.options.Directory)
+	directories, err := recordingDirectories(a.options.Directory)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		problem(w, http.StatusInternalServerError, "could not read saved runs")
 		return
 	}
 	runs := make([]*evidence.Manifest, 0)
-	for _, entry := range entries {
-		if entry.IsDir() && validRunID(entry.Name()) {
-			if manifest, err := readManifest(a.options.Directory, entry.Name()); err == nil {
-				runs = append(runs, manifest)
-			}
+	seen := make(map[string]bool)
+	for _, directory := range directories {
+		id := filepath.Base(directory)
+		if manifest, err := readManifest(directory); err == nil && manifest.RunID == id && !seen[id] {
+			runs = append(runs, manifest)
+			seen[id] = true
 		}
 	}
 	jsonResponse(w, http.StatusOK, runs)
@@ -345,7 +370,7 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "unknown run")
 		return
 	}
-	file, err := os.Open(filepath.Join(a.options.Directory, id, "report.json"))
+	file, err := os.Open(filepath.Join(runDirectory(a.options.Directory, id), "report.json"))
 	if err != nil {
 		problem(w, http.StatusNotFound, "report is unavailable")
 		return

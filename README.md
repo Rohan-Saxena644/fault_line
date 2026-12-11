@@ -2,7 +2,21 @@
 
 FaultLine is a QNX 8.0 fault-injection workbench in development for the QNX Global Hackathon’s Developer Tooling & Host Tools category. Its first experiment measures how a native QNX client responds when a server delays receiving a request or delays replying to one it already received.
 
-The QNX probe, conveyor source, Go runner, and local HTTP API are in the repository. **Native verification is pending a licensed QNX SDP 8.0 installation and a booted x86-64 guest.** The Phase B source adds an actuator watchdog and run-owned crash, delayed-receive, and obsolete-reading experiments. See the [QNX setup and probe](docs/qnx-probe.md) and [project status](docs/PROJECT_STATUS.md).
+The repository includes the QNX probe, conveyor source, Go runner, and browser workbench. **Native verification is pending a licensed QNX SDP 8.0 installation and a booted x86-64 guest.** See the [QNX setup and probe](docs/qnx-probe.md) and [project status](docs/PROJECT_STATUS.md).
+
+## Open the local workbench
+
+Use Node.js 22.18 or later, npm, and Go. From the repository root, run:
+
+```sh
+npm --prefix web ci
+make workbench
+./build/faultline-workbench serve
+```
+
+Open **http://127.0.0.1:4310**. The initial playback is a labeled synthetic trace. To view captures, open **Recordings**. The default output directory is `runs/`. To start native experiments once the target agent is deployed, pass `-ssh qnxuser@GUEST_IP` or `-ssh qnxuser@127.0.0.1 -port 2222` to `serve`. See the [workbench guide](docs/workbench.md) for setup, provenance labels, and comparison requirements.
+
+## Run native acceptance
 
 With the QNX SDK environment loaded and an SSH connection to the QNX guest, run:
 

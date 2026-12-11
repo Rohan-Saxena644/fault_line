@@ -1,10 +1,18 @@
 # FaultLine project status
 
+## Phase C · Local browser workbench
+
+The React workbench is served from the Go binary built by `make workbench`. It includes target status, actuator-driven conveyor and process state, operator controls, a monotonic IPC timeline, request inspection, recorded playback, report export, and comparison of matched QNX captures. Native and synthetic records have separate labels. See the [workbench guide](workbench.md).
+
+Bring up the licensed QNX setup below to verify the IPC probe and collect the first native runs. The workbench can replay its labeled fixture while native setup is pending.
+
+On December 11, 2026, the production build, browser model tests, Go race tests (with and without embedded assets), and portable lease tests passed. A production-bundle DOM smoke test used the fixture and simulated API responses. It exercised connection status, command acknowledgments, stale telemetry, an observed motion stop, and an incomplete report. The workspace blocked loopback socket creation and headless Firefox exited at launch. Interactive browser and live QNX verification remain pending.
+
 ## Phase B · Implemented in source, native verification pending
 
 The Watchdog profile adds independent actuator expiry, a latch with fresh-data and explicit-rearm requirements, and separate transition, acknowledgment, and motion-sample events. The supervisor can inject delayed receive, retire and restart the sensor, replay a saved old-generation reading, and terminate the run-owned controller while preserving the actuator. Existing Baseline and Protected scenarios remain the core suite.
 
-On December 10, 2026, `make test-lease`, `go test -race -count=1 ./...`, `go vet ./...`, and the Go CLI build passed. The native `-phase-b` wrapper stopped at `qcc` and saved `build/qnx/acceptance-probe.AELEtVhj/probe/transcript.txt`. After setting up QNX, run `bash scripts/accept-qnx.sh qnxuser@GUEST_IP -phase-b -repeat 5`. Phase B runs follow a passing native probe and core suite. Native builds and measurements remain blocked by the Phase A setup conditions below. The browser interface and demonstration are pending. [Phase B scenario details](conveyor.md#phase-b--independent-actuator-watchdog)
+On December 10, 2026, `make test-lease`, `go test -race -count=1 ./...`, `go vet ./...`, and the Go CLI build passed. The native `-phase-b` wrapper stopped at `qcc` and saved `build/qnx/acceptance-probe.AELEtVhj/probe/transcript.txt`. After setting up QNX, run `bash scripts/accept-qnx.sh qnxuser@GUEST_IP -phase-b -repeat 5`. Phase B runs follow a passing native probe and core suite. Native builds and measurements remain blocked by the Phase A setup conditions below. [Phase B scenario details](conveyor.md#phase-b--independent-actuator-watchdog)
 
 ## Phase A · Blocked on native setup
 

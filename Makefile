@@ -6,9 +6,14 @@ PROBE_SOURCE := target/probe
 TARGET_SOURCE := target/conveyor
 TARGET_BINARY := build/qnx/faultline-target
 
-.PHONY: probe conveyor check-qcc test-lease
+.PHONY: probe conveyor check-qcc test-lease workbench
 probe: $(PROBE_DIR)/ipc-server $(PROBE_DIR)/ipc-client
 conveyor: $(TARGET_BINARY)
+
+workbench:
+	cd web && npm run build
+	mkdir -p build
+	cd host && go build -tags workbench_ui -o ../build/faultline-workbench ./cmd/faultline
 
 test-lease: build/test-lease
 	./build/test-lease
