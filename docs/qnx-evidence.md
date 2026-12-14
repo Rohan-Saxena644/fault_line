@@ -1,5 +1,20 @@
 # QNX verification record
 
+## QNX 8.0 source map
+
+| Reviewer question | Source |
+| --- | --- |
+| Which binaries target QNX? | [Makefile](../Makefile) uses `qcc -Vgcc_ntox86_64` for `make probe` and `make conveyor`. The artifact paths are `build/qnx/probe/ipc-client`, `build/qnx/probe/ipc-server` and `build/qnx/faultline-target`. |
+| How is a blocked client released? | [Probe client](../target/probe/client.c) arms both SEND and REPLY in `request()` before `MsgSend`. The [probe server](../target/probe/server.c) uses `ChannelCreate`, `MsgReceive`, `MsgReply` and disconnect cleanup. [Probe checks](../scripts/probe-assert.awk) compare guest timestamps. |
+| Where are the independent paths? | [Services](../target/conveyor/services.c) contains `send_request`, `stop_actuator` and `fl_actuator`. [Lease policy](../target/conveyor/lease.c) checks authorization and expiration. [Supervisor](../target/conveyor/agent.c) handles commands, injection, child lifecycle and NDJSON. |
+| How can I verify the Linux tooling? | [Runner](../host/internal/runner/run.go) records the guest identity, target events and separate receipt times. [Analyzer](../host/internal/evidence/report.go) checks request correlation and event integrity. [Extended checks](../host/internal/evidence/extended.go) cover service replacement and lease expiration. [Codelab](CODELAB.md) reproduces a trace analysis locally. |
+
+## December 14 host check
+
+The CLI analyzed 34 synthetic events from [the delayed-reply example](../examples/delayed-reply/events.ndjson). Both fixture assertions passed. Omitting the stop acknowledgment produced one missing event, two unknown assertions, and unavailable timings. The application timeout and the acknowledgment were 78 ms and 80 ms after the synthetic fault respectively. The fixture carries no transition timestamp. Native sample count remains zero.
+
+The native wrapper stopped at `make --always-make probe` with status 2 because `qcc` was unavailable. The local transcript is `build/qnx/acceptance-probe.0QaLm5U2/probe/transcript.txt`. The SDK headers, guest release and QEMU environment are still unverified.
+
 ## 2026-12-08 host inspection
 
 | Check | Observed |

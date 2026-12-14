@@ -1,5 +1,11 @@
 # FaultLine project status
 
+## Phase E · Submission draft and recording plan
+
+December 14, 2026. The [README](../README.md), [QNX source map](qnx-evidence.md), [Devpost text](DEVPOST.md), [rules checklist](submission.md), [IPC codelab](CODELAB.md) and [silent capture guide](demo-capture.md) are prepared. The Linux codelab was run with the 34-event synthetic delayed-reply trace and with a missing acknowledgment. Both reports were imported in a production-bundle DOM test. Event selection and per-run metrics were checked. The 23 subtitle cues end at 02:39, with at most two lines and 38 characters per line.
+
+The native wrapper stopped at missing `qcc`. The guest, native measurements, actual screenshots and silent MP4 remain outstanding. Socket and desktop access were denied in the workspace. The next step on Mint is the [licensed setup](qnx-probe.md), then the standard acceptance suite with `-phase-b -repeat 5` and actual VM settings. Check the evidence before filming and revising outcome claims. Repository publication, YouTube upload and Devpost submission are owner actions.
+
 ## Phase D · Campaign runner and reports
 
 On December 14, 2026, the local CLI validated the [17-run experiment](../scenarios/delayed-reply.json). The recording library now offers campaign HTML downloads. The summary includes all complete measurements alongside the existing passing-only statistics. The browser fixture was regenerated through the Go analyzer and its raw events are checked for reproducible offline results. [Campaign commands](campaigns.md) · [Instrumentation example](instrumentation.md)

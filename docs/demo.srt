@@ -1,59 +1,114 @@
 1
-00:00:02,000 --> 00:00:09,000
-What happens when a QNX sensor service
-stops replying on time?
+00:00:01,000 --> 00:00:07,000
+A sensor accepts a request.
+What if its reply never arrives?
 
 2
-00:00:10,000 --> 00:00:19,000
-FaultLine follows a simulated conveyor
-on a QNX 8.0 target.
+00:00:08,000 --> 00:00:14,000
+Does the conveyor keep moving?
+How would you prove it?
 
 3
-00:00:21,000 --> 00:00:33,000
-In the healthy run, watch the controller
-request and receive a reading.
+00:00:15,000 --> 00:00:21,000
+FaultLine connects a Linux workbench
+to a QNX 8.0 guest.
 
 4
-00:00:35,000 --> 00:00:46,000
-In Baseline, delay one sensor reply
-after the request arrives.
+00:00:22,000 --> 00:00:28,000
+The controller reads the sensor.
+The actuator owns the simulated belt.
 
 5
-00:00:47,000 --> 00:00:54,000
-The supervisor cleanup marker identifies
-the end of the experiment.
+00:00:29,000 --> 00:00:34,000
+Follow one healthy request
+from send to reply.
 
 6
-00:00:57,000 --> 00:01:10,000
-Repeat with protection enabled
-and the same injected delay.
+00:00:35,000 --> 00:00:41,000
+Baseline leaves the sensor call
+without an application timeout.
 
 7
-00:01:12,000 --> 00:01:24,000
-Follow the controller timeout
-and the separate actuator stop request.
+00:00:42,000 --> 00:00:48,000
+Delay one reply after receipt.
+Watch the actuator samples.
 
 8
-00:01:26,000 --> 00:01:39,000
-Look for the actuator's stop
-acknowledgment on its own timeline lane.
+00:00:49,000 --> 00:00:54,000
+The supervisor ends the test.
+Did the application request a stop?
 
 9
-00:01:42,000 --> 00:01:56,000
-Follow the recovery state while
-the actuator remains stopped.
+00:00:55,000 --> 00:01:01,000
+Repeat the same delay.
+Protect the call with an 80 ms budget.
 
 10
-00:01:57,000 --> 00:02:09,000
-Wait for a current sensor reading
-and rearm from the workbench.
+00:01:02,000 --> 00:01:08,000
+Follow the timed-out request
+across the process lanes.
 
 11
-00:02:11,000 --> 00:02:25,000
-Compare results measured with
-the target's monotonic clock.
+00:01:09,000 --> 00:01:14,000
+The controller has a separate
+connection to the actuator.
 
 12
-00:02:26,000 --> 00:02:38,000
-Export the configuration, assertions,
-measurements, and raw events.
+00:01:15,000 --> 00:01:20,000
+Check the stop reply and
+the actuator's next motion sample.
+
+13
+00:01:21,000 --> 00:01:27,000
+What if the controller itself exits
+while the belt is moving?
+
+14
+00:01:28,000 --> 00:01:34,000
+The actuator grants a motion lease
+based on a fresh reading.
+
+15
+00:01:35,000 --> 00:01:41,000
+Terminate the test controller.
+Leave the actuator running.
+
+16
+00:01:42,000 --> 00:01:49,000
+Inspect lease expiry and motion
+before supervisor cleanup.
+
+17
+00:01:50,000 --> 00:01:56,000
+Return to the delayed sensor.
+Check the early rearm rejection.
+
+18
+00:01:57,000 --> 00:02:03,000
+Fresh data establishes readiness.
+The operator must still rearm.
+
+19
+00:02:04,000 --> 00:02:09,000
+After rearm, look for a new
+moving sample from the actuator.
+
+20
+00:02:10,000 --> 00:02:16,000
+Compare matched runs on the same VM.
+Read the sample counts first.
+
+21
+00:02:17,000 --> 00:02:23,000
+Compare detection, the stop reply
+and the motion transition.
+
+22
+00:02:24,000 --> 00:02:30,000
+Export the raw events, configuration
+and assertions for review.
+
+23
+00:02:31,000 --> 00:02:39,000
+FaultLine
+Trace a fault through recovery.
