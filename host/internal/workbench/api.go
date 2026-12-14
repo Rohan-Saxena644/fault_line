@@ -79,6 +79,8 @@ func IsLoopback(host string) bool {
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/target", a.target)
+	mux.HandleFunc("GET /api/campaigns", a.campaigns)
+	mux.HandleFunc("GET /api/campaigns/{suite}/report", a.campaignReport)
 	mux.HandleFunc("GET /api/runs", a.list)
 	mux.HandleFunc("POST /api/runs", a.start)
 	mux.HandleFunc("GET /api/runs/active", a.activeRun)

@@ -1,7 +1,7 @@
 import { Activity, Cable, Download, FileUp, GitCompareArrows, Layers, Pause, Play, RefreshCw, RotateCcw, Square, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { fixture } from './fixture';
+import fixtureRaw from './fixture.json?raw';
 import { api, chronology, label, mergeEvents, post, profiles, readReport, relativeMS, scenarios, supported } from './model';
 import type { Event, Manifest, Profile, Report, Scenario, Snapshot, TargetStatus } from './model';
 import { Comparison, Conveyor, Evidence, Inspector, ProcessGraph, Recordings, Timeline } from './views';
@@ -11,6 +11,7 @@ type Page = 'workbench' | 'recordings' | 'compare';
 type Action = 'delay' | 'stop' | 'rearm';
 const actions: Record<Action, string> = {delay: 'Inject delay', stop: 'Stop run', rearm: 'Rearm'};
 const tabs = {workbench: {name: 'Workbench', icon: Activity}, recordings: {name: 'Recordings', icon: Layers}, compare: {name: 'Compare', icon: GitCompareArrows}};
+const fixture = readReport(fixtureRaw);
 const fixtureRecord = {key: 'fixture', manifest: fixture.manifest, report: fixture};
 const fixtureStop = fixture.events!.find(event => event.kind === 'actuator_state' && event.moving === false)!;
 const pathFor = (id: string) => `/api/runs/${encodeURIComponent(id)}`;
@@ -24,6 +25,8 @@ export default function App() {
   const [target, setTarget] = useState<TargetStatus>();
   const [checking, setChecking] = useState(false);
   const [records, setRecords] = useState<Manifest[]>([]);
+  const [campaigns, setCampaigns] = useState<{name: string; updated: string}[]>([]);
+  const [libraryError, setLibraryError] = useState(false);
   const [imports, setImports] = useState<Recording[]>([]);
   const [active, setActive] = useState<string>();
   const [viewID, setViewID] = useState<string>();
@@ -61,8 +64,12 @@ export default function App() {
     }
   }, []);
   const refreshRecords = useCallback(async () => {
-    try { setRecords(await api<Manifest[]>('/api/runs') ?? []); }
-    catch { /* File imports and fixture playback remain available. */ }
+    const [runs, files] = await Promise.allSettled([
+      api<Manifest[]>('/api/runs'), api<{name: string; updated: string}[]>('/api/campaigns'),
+    ]);
+    if (runs.status === 'fulfilled') setRecords(runs.value ?? []);
+    if (files.status === 'fulfilled') setCampaigns(files.value ?? []);
+    setLibraryError(runs.status === 'rejected' || files.status === 'rejected');
   }, []);
   useEffect(() => {
     void refreshTarget();
@@ -191,7 +198,7 @@ export default function App() {
       resetView();
       setViewID(result.run_id);
       setActive(result.run_id);
-      notify('Experiment started. Waiting for target events.');
+      setFeedback(undefined);
     } catch (error) {
       notify(reason(error), true);
     } finally {
@@ -247,7 +254,7 @@ export default function App() {
       window.location.assign(`${pathFor(viewID)}/export`);
       return;
     }
-    const url = URL.createObjectURL(new Blob([exportRaw ?? JSON.stringify(report, null, 2)], {type: 'application/json'}));
+    const url = URL.createObjectURL(new Blob([exportRaw ?? fixtureRaw], {type: 'application/json'}));
     const link = document.createElement('a');
     link.href = url;
     link.download = `faultline-${manifest?.source}-${manifest?.run_id}.json`;
@@ -354,7 +361,7 @@ export default function App() {
                 {(feedback || commandStatus) && <p role="status" className={`notice ${feedbackError || observed?.kind === 'rearm_rejected' ? 'warn' : ''}`}>{feedback || commandStatus}</p>}
               </div>
             </section>
-            <Inspector events={visible} origin={origin} selected={selected} select={pick}/>
+            <Inspector events={selected?.request_id ? events : visible} origin={origin} selected={selected} select={pick}/>
           </aside>
         </div>
       </> : <>
@@ -364,6 +371,16 @@ export default function App() {
         </div>
         {feedback && <div className={`notice ${feedbackError ? 'warn' : ''}`} role="status">{feedback}</div>}
         {active && <p className="notice">The live run remains open in Workbench.</p>}
+        {libraryError && <p role="status" className="notice warn">The host library could not be refreshed. Local imports remain available.</p>}
+        {campaigns.length > 0 && <section className="panel mb-4">
+          <div className="panel-title"><h2><Layers/>Campaign reports</h2></div>
+          <ul className="max-h-48 overflow-auto divide-y divide-slate-700">
+            {campaigns.map(({name, updated}) => <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" key={name}>
+              <span>{name} <time className="muted small ml-2">{new Date(updated).toLocaleString()}</time></span>
+              <a className="button" href={`/api/campaigns/${encodeURIComponent(name)}/report`} download><Download size={14}/>Download HTML</a>
+            </li>)}
+          </ul>
+        </section>}
         {page === 'recordings' ? <Recordings records={recordings} open={open} blocked={!!active || !!pending}/> : <Comparison candidates={candidates} reports={compared} busy={comparing} load={() => void loadComparisons()}/>}
       </>}
       <footer>FaultLine <span>·</span> QNX resilience workbench</footer>

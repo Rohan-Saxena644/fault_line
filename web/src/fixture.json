@@ -1,0 +1,338 @@
+{
+  "manifest": {
+    "schema": 1,
+    "run_id": "f17e0000000000000000000000000001",
+    "source": "fixture",
+    "scenario": "controller-termination",
+    "profile": "watchdog",
+    "target": {
+      "os": "",
+      "release": "",
+      "arch": ""
+    },
+    "config": {
+      "deadline_ms": 150,
+      "run_limit_ms": 1000,
+      "sensor_delay_ms": 0,
+      "sensor_timeout_ms": 150,
+      "lease_ms": 350
+    }
+  },
+  "complete": true,
+  "missing_events": 0,
+  "dropped_events": 0,
+  "issues": null,
+  "assertions": [
+    {
+      "name": "controller-termination",
+      "result": "pass"
+    }
+  ],
+  "metrics": {
+    "request_latency": {
+      "samples": 2,
+      "min_ns": 25000000,
+      "p50_ns": 25000000,
+      "p95_ns": 30000000,
+      "max_ns": 30000000
+    },
+    "deadlines": {
+      "observed": 2,
+      "misses": 0,
+      "unknown": 0
+    },
+    "fault_to_detection_ns": null,
+    "detection_to_stop_ns": null,
+    "fault_to_stop_ns": null,
+    "fault_to_motion_stop_ns": 178000000,
+    "watchdog_overrun_ns": 22000000,
+    "recovery_ns": null
+  },
+  "events": [
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 1,
+      "mono_ns": 9007199254740997,
+      "process": "supervisor",
+      "pid": 80,
+      "generation": 1,
+      "kind": "run_started"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 2,
+      "mono_ns": 9007199272740997,
+      "process": "sensor",
+      "pid": 84,
+      "generation": 1,
+      "kind": "process_started"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 3,
+      "mono_ns": 9007199280740997,
+      "process": "sensor",
+      "pid": 84,
+      "generation": 1,
+      "kind": "process_ready"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 4,
+      "mono_ns": 9007199286740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "process_started"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 5,
+      "mono_ns": 9007199294740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "process_ready"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 6,
+      "mono_ns": 9007199303740997,
+      "process": "controller",
+      "pid": 85,
+      "generation": 1,
+      "kind": "process_started"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 7,
+      "mono_ns": 9007199308740997,
+      "process": "controller",
+      "pid": 85,
+      "generation": 1,
+      "kind": "process_ready"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 8,
+      "mono_ns": 9007199334740997,
+      "process": "controller",
+      "pid": 85,
+      "generation": 1,
+      "kind": "sensor_request",
+      "request_id": 1
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 9,
+      "mono_ns": 9007199345740997,
+      "process": "sensor",
+      "pid": 84,
+      "generation": 1,
+      "kind": "request_received",
+      "request_id": 1
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 10,
+      "mono_ns": 9007199359740997,
+      "process": "controller",
+      "pid": 85,
+      "generation": 1,
+      "kind": "sensor_reply",
+      "request_id": 1,
+      "position_mm": 25,
+      "reading_seq": 1,
+      "reading_generation": 1,
+      "sampled_at_ns": 9007199349740997
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 11,
+      "mono_ns": 9007199372740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "lease_granted",
+      "request_id": 1,
+      "reading_seq": 1,
+      "reading_generation": 1,
+      "lease_deadline_ns": 9007199699740997,
+      "sampled_at_ns": 9007199349740997
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 12,
+      "mono_ns": 9007199394740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "actuator_state",
+      "moving": true,
+      "position_mm": 180
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 13,
+      "mono_ns": 9007199484740997,
+      "process": "controller",
+      "pid": 85,
+      "generation": 1,
+      "kind": "sensor_request",
+      "request_id": 2
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 14,
+      "mono_ns": 9007199498740997,
+      "process": "sensor",
+      "pid": 84,
+      "generation": 1,
+      "kind": "request_received",
+      "request_id": 2
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 15,
+      "mono_ns": 9007199514740997,
+      "process": "controller",
+      "pid": 85,
+      "generation": 1,
+      "kind": "sensor_reply",
+      "request_id": 2,
+      "position_mm": 50,
+      "reading_seq": 2,
+      "reading_generation": 1,
+      "sampled_at_ns": 9007199504740997
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 16,
+      "mono_ns": 9007199526740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "lease_granted",
+      "request_id": 2,
+      "reading_seq": 2,
+      "reading_generation": 1,
+      "lease_deadline_ns": 9007199854740997,
+      "sampled_at_ns": 9007199504740997
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 17,
+      "mono_ns": 9007199574740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "actuator_state",
+      "moving": true,
+      "position_mm": 360
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 18,
+      "mono_ns": 9007199698740997,
+      "process": "supervisor",
+      "pid": 80,
+      "generation": 1,
+      "kind": "controller_terminated",
+      "request_id": 2,
+      "target_pid": 85,
+      "signal": 9
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 19,
+      "mono_ns": 9007199712740997,
+      "process": "controller",
+      "pid": 85,
+      "generation": 1,
+      "kind": "process_exited",
+      "signal": 9
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 20,
+      "mono_ns": 9007199774740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "actuator_state",
+      "moving": true,
+      "position_mm": 552
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 21,
+      "mono_ns": 9007199876740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "watchdog_expired",
+      "request_id": 2,
+      "lease_deadline_ns": 9007199854740997
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 22,
+      "mono_ns": 9007199877740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "actuator_state",
+      "moving": false,
+      "position_mm": 621
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 23,
+      "mono_ns": 9007199974740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "actuator_state",
+      "moving": false,
+      "position_mm": 621
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 24,
+      "mono_ns": 9007200184740997,
+      "process": "supervisor",
+      "pid": 80,
+      "generation": 1,
+      "kind": "cleanup_started",
+      "reason": "harness_timeout"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 25,
+      "mono_ns": 9007200194740997,
+      "process": "sensor",
+      "pid": 84,
+      "generation": 1,
+      "kind": "process_exited"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 26,
+      "mono_ns": 9007200211740997,
+      "process": "actuator",
+      "pid": 86,
+      "generation": 1,
+      "kind": "process_exited"
+    },
+    {
+      "run_id": "f17e0000000000000000000000000001",
+      "seq": 27,
+      "mono_ns": 9007200254740997,
+      "process": "supervisor",
+      "pid": 80,
+      "generation": 1,
+      "kind": "run_ended",
+      "dropped_events": 0
+    }
+  ]
+}

@@ -143,3 +143,42 @@ func TestRemoteOriginsAndInvalidBodies(t *testing.T) {
 		t.Fatalf("accepted invalid scenario options: %s", invalid.Body)
 	}
 }
+
+func TestCampaignReportDownload(t *testing.T) {
+	root := t.TempDir()
+	dir, err := os.MkdirTemp(root, "acceptance-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "acceptance.html")
+	if err := os.WriteFile(path, []byte("<title>Test report</title>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, filepath.Join(root, "acceptance-99999999999")); err != nil {
+		t.Fatal(err)
+	}
+	api := New(context.Background(), runner.Connection{}, runner.Options{Directory: root}).Handler()
+	list := request(api, http.MethodGet, "/api/campaigns", "")
+	var files []campaignFile
+	if err := json.Unmarshal(list.Body.Bytes(), &files); err != nil || len(files) != 1 || files[0].Name != filepath.Base(dir) {
+		t.Fatalf("unexpected campaign listing %s: %v", list.Body, err)
+	}
+	url := "/api/campaigns/" + files[0].Name + "/report"
+	page := request(api, http.MethodGet, url, "")
+	if page.Code != http.StatusOK || page.Body.String() != "<title>Test report</title>" ||
+		!strings.HasPrefix(page.Header().Get("Content-Disposition"), "attachment;") {
+		t.Fatalf("expected HTML attachment: %v", page)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "private"), path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "private"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if response := request(api, http.MethodGet, url, ""); response.Code != http.StatusNotFound {
+		t.Fatal("served a symlink as a campaign")
+	}
+}

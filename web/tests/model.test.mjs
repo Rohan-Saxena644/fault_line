@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chronology, comparisonKey, mergeEvents, milliseconds, motionSample, parseWire, readReport, relativeMS, supported } from '../src/model.ts';
-import { fixture } from '../src/fixture.ts';
+import { readFileSync } from 'node:fs';
+const fixture = readReport(readFileSync(new URL('../src/fixture.json', import.meta.url), 'utf8'));
 
 test('the wire parser preserves adjacent target nanoseconds above the JavaScript safe integer limit', () => {
   const [first, second] = parseWire(String.raw`[
@@ -36,7 +37,11 @@ test('comparison requires native evidence with a matched environment and resolve
     },
   };
   const protectedRun = {...native, manifest: {...native.manifest, profile: 'protected'}};
+  assert.ok(comparisonKey(native));
   assert.equal(comparisonKey(native), comparisonKey(protectedRun));
+  const changedTimeout = {...native.manifest.config, sensor_timeout_ms: 800};
+  assert.notEqual(comparisonKey(native), comparisonKey({...native, manifest: {...native.manifest, config: changedTimeout}}));
+  assert.notEqual(comparisonKey(native), comparisonKey({...native, manifest: {...native.manifest, manual: true}}));
   assert.notEqual(comparisonKey(native), comparisonKey({...native, manifest: {...native.manifest, config: {...native.manifest.config, deadline_ms: 90}}}));
   assert.equal(comparisonKey({...native, complete: false}), undefined);
   assert.equal(comparisonKey({...native, assertions: [{name: 'trace', result: 'fail'}]}), undefined);
@@ -49,4 +54,12 @@ test('import validates event identity and the run picker respects the scenario m
   assert.throws(() => readReport(JSON.stringify({...fixture, events: [{...fixture.events[0], run_id: 'wrong'}]})), /invalid timing, identity, or state/);
   assert.throws(() => readReport(JSON.stringify({...fixture, events: [fixture.events[0], fixture.events[0]]})), /invalid timing, identity, or state/);
   assert.deepEqual(supported('controller-termination'), ['watchdog']);
+});
+
+test('a missing event, a drop, or incompatible target identity cannot become complete evidence on import', () => {
+  const shortened = fixture.events.filter(event => event.seq !== 8);
+  assert.throws(() => readReport(JSON.stringify({...fixture, events: shortened})), /completeness/);
+  assert.throws(() => readReport(JSON.stringify({...fixture, dropped_events: 1})), /completeness/);
+  assert.throws(() => readReport(JSON.stringify({...fixture, manifest: {...fixture.manifest, source: 'qnx'}})), /FaultLine report/);
+  assert.equal(readReport(JSON.stringify({...fixture, complete: false, events: shortened, missing_events: 1})).complete, false);
 });

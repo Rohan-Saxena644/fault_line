@@ -16,6 +16,16 @@ make workbench
 
 Open **http://127.0.0.1:4310**. The initial playback is a labeled synthetic trace. To view captures, open **Recordings**. The default output directory is `runs/`. To start native experiments once the target agent is deployed, pass `-ssh qnxuser@GUEST_IP` or `-ssh qnxuser@127.0.0.1 -port 2222` to `serve`. See the [workbench guide](docs/workbench.md) for setup, provenance labels, and comparison requirements.
 
+## Repeat an experiment
+
+Check the [17-run delayed-reply campaign](scenarios/delayed-reply.json) locally after building the workbench.
+
+```sh
+./build/faultline-workbench accept -campaign scenarios/delayed-reply.json -plan
+```
+
+For native execution, use the [campaign guide](docs/campaigns.md). It covers VM metadata, timing assertions, incomplete attempts, and the downloadable HTML report. To adapt the sensor, see the [instrumentation example](docs/instrumentation.md).
+
 ## Run native acceptance
 
 With the QNX SDK environment loaded and an SSH connection to the QNX guest, run:

@@ -1,5 +1,13 @@
 # FaultLine project status
 
+## Phase D · Campaign runner and reports
+
+On December 14, 2026, the local CLI validated the [17-run experiment](../scenarios/delayed-reply.json). The recording library now offers campaign HTML downloads. The summary includes all complete measurements alongside the existing passing-only statistics. The browser fixture was regenerated through the Go analyzer and its raw events are checked for reproducible offline results. [Campaign commands](campaigns.md) · [Instrumentation example](instrumentation.md)
+
+Host checks passed for Go race tests with and without embedded UI assets, Go vet with embedded assets, five browser model tests, the production build, and portable lease tests. A DOM smoke test with simulated API responses checked the campaign link, fixture, disconnected state, empty native comparison, and request inspection. The documented C sample mapping was exercised with the Linux compiler.
+
+Native verification remains blocked. The system has 72 GiB free. The SDK compiler and QEMU executable were unavailable. The probe stopped at the compiler check and wrote `build/qnx/acceptance-probe.gLvrlkIn/probe/transcript.txt`. The workspace denied loopback SSH and HTTP socket creation. A host connectivity failure check wrote a report with one incomplete attempt, zero complete trials, and no native timings. This check lives under ignored `build/phase-d-offline/`. The next native step is to complete the setup below, run the core and Phase B suite, and execute the campaign with actual VM settings. Interactive browser verification, QNX captures and the demonstration video remain pending.
+
 ## Phase C · Local browser workbench
 
 The React workbench is served from the Go binary built by `make workbench`. It includes target status, actuator-driven conveyor and process state, operator controls, a monotonic IPC timeline, request inspection, recorded playback, report export, and comparison of matched QNX captures. Native and synthetic records have separate labels. See the [workbench guide](workbench.md).

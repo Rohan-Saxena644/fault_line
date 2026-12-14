@@ -33,7 +33,7 @@ build/faultline run -ssh qnxuser@127.0.0.1 -port 2222 \
 
 Type `delay` after startup, `rearm` after `ready_to_rearm`, or `stop` to end the run. The target also enforces the outer limit. Use another terminal to follow the newest run’s `events.ndjson` during manual experiments. `Ctrl+C` asks the supervisor to stop, then bounds the host wait. Use `-image`, `-qemu`, `-accelerator`, `-vcpus`, and `-memory-mib` to record the actual VM configuration in the manifest.
 
-Each run writes `manifest.json`, `events.ndjson`, `receipts.ndjson`, and `report.json` under `runs/`. `accept` runs Healthy, the requested number of matched Baseline and Protected pairs, then the rearm check. The aggregate `acceptance.json` records each attempted case, its run directory, assertion outcomes, and a summary with attempt, completion, pass, and measurement counts. Only complete passing cases contribute to the timing distributions. Reports from captured runs retain transport and capture issues. Regenerating a report from just the manifest and raw trace applies the offline analysis to those two inputs. [Evidence format](evidence-format.md)
+Each run writes `manifest.json`, `events.ndjson`, `receipts.ndjson`, and `report.json` under `runs/`. The default `accept` suite runs Healthy, the requested number of matched Baseline and Protected pairs, then the rearm check. The aggregate `acceptance.json` records each attempted case, its run directory, assertion outcomes, and both passing-only and all-complete measurements. The HTML report uses the latter. Reports from captured runs retain transport and capture issues. Regenerating a report from the manifest and raw trace applies the offline analysis to those two inputs. [Evidence format](evidence-format.md) · [Campaign guide](campaigns.md)
 
 ## Phase B · Independent actuator watchdog
 
@@ -62,7 +62,7 @@ The wrapper runs the native probe and the core suite first. `-phase-b` adds one 
 build/faultline serve -ssh qnxuser@127.0.0.1 -port 2222
 ```
 
-The default listener is `127.0.0.1:4310`. The API serves one active experiment at a time. A future browser client can use a same-origin proxy during development.
+The default listener is `127.0.0.1:4310`. The API serves one active experiment at a time. Use the [embedded browser workbench](workbench.md) for operator controls and replay.
 
 | Method and path | Description |
 | --- | --- |
@@ -71,6 +71,9 @@ The default listener is `127.0.0.1:4310`. The API serves one active experiment a
 | `POST /api/runs/{id}/commands` | Queue `delay`, `rearm`, or `stop` as `action` with a positive integer `command_id`. Repeating the same command ID and action returns the existing acceptance. The target event stream shows effects. |
 | `GET /api/runs/{id}?after=0` | Retrieve live or recorded events after a sequence number, with the original target timestamps and the most recent host trace write time. |
 | `GET /api/runs` | List manifests recorded by the server or separate CLI runs in the same output directory. |
+| `GET /api/runs/active` | Identify a current run after a browser reload. |
+| `GET /api/campaigns` | List HTML reports under the output root, newest first. |
+| `GET /api/campaigns/{suite}/report` | Download a single campaign's HTML report. |
 | `GET /api/runs/{id}/export` | Download `report.json`, including trace integrity, assertions, and measurements. |
 
 The target protocol uses a noninteractive SSH session. The agent accepts `identify` for target identity and `run ID TIMEOUT_MS DELAY_MS LIMIT_MS auto|manual [SCENARIO LEASE_MS]` to start. Run stdout contains NDJSON and stdin receives one ASCII command per line. Commands stay available while a sensor reply is delayed because the supervisor handles stdin independently. EOF triggers supervisor cleanup. The runner opens no agent port in the guest. Use the documented QEMU SSH forwarding on a private development VM. [QNX setup and probe](qnx-probe.md)
