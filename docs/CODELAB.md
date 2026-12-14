@@ -35,7 +35,9 @@ Find request 2. Follow its ID across the controller, sensor, and actuator. Each 
 
 The timeout was observed 90 − 12 = **78 ms** after injection. The request started 2 ms before injection. The acknowledgment arrived another 2 ms after detection. The fixture has a stationary sample and no explicit state-transition event, so `fault_to_motion_stop_ns` is null. The first stationary sample tells us the state at that instant. The precise transition time is unknown.
 
-For a visual check, run `npm --prefix web ci`, `make workbench`, then `./build/faultline-workbench serve`. Open **http://127.0.0.1:4310**, choose **Recordings → Import report**, and select `build/lab.json`. Check the **Synthetic fixture** badge. Use **Jump to event** to select **Fault applied**, then select **Request timeout** in the request inspector. The timeline starts at the first event, so its displayed offsets are 1 ms smaller than the absolute fixture times above.
+Run `./build/faultline replay build/lab.json` in a terminal. Enter `11` to inspect injection. Advance with Enter to sequence 14 and read the last actuator sample. It still says **MOVING** because it comes from sequence 8. At sequence 16 the sample changes to **STOPPED**. Enter `s` for the summary and `q` to quit. Both timelines start at the first event, so their displayed offsets are 1 ms smaller than the absolute fixture times above.
+
+For the browser view, run `npm --prefix web ci`, `make workbench`, then `./build/faultline-workbench serve`. Open **http://127.0.0.1:4310**, choose **Recordings → Import report**, and select `build/lab.json`. Check the **Synthetic fixture** badge. Use **Jump to event** to select **Fault applied**, then select **Request timeout** in the request inspector.
 
 ## 2. Remove one piece of proof
 

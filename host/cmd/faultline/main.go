@@ -55,6 +55,8 @@ func printJSON(value any) error {
 func run(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "replay":
+			return replay(args[1:])
 		case "report":
 			return runReport(args[1:])
 		case "check":
@@ -67,7 +69,7 @@ func run(ctx context.Context, args []string) error {
 			return serve(ctx, args[1:])
 		}
 	}
-	return errors.New("usage: faultline check|run|accept|report|serve [options]")
+	return errors.New("usage: faultline check|run|accept|report|replay|serve [options]")
 }
 
 func main() {

@@ -16,8 +16,10 @@ mkdir -p build
 ./build/faultline report \
   -manifest examples/delayed-reply/manifest.json \
   -events examples/delayed-reply/events.ndjson > build/lab.json
-head -n 55 build/lab.json
+./build/faultline replay build/lab.json
 ```
+
+Type `11` and press Enter to jump to the fault. Press Enter to advance, or type `p` to step back, `s` for the summary and `q` to quit. Confirm each command with Enter. The clock starts at the earliest event. The motion label follows the latest actuator sample through the selected event. Redirect output to get a plain summary. Try `./build/faultline replay web/src/fixture.json` for the synthetic controller-loss case. [Linux demo and captions](docs/demo-capture.md)
 
 Request 2 in this **fixture** times out 78 ms after injection. Its stop reply follows 2 ms later. The trace contains a stationary sample but lacks the exact transition event, so the motion-stop duration is unavailable. These numbers demonstrate the analyzer's arithmetic on test inputs. [Raw test events](examples/delayed-reply/events.ndjson) · [Hands-on IPC codelab](docs/CODELAB.md)
 
