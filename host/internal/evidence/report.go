@@ -185,6 +185,7 @@ func Analyze(manifest Manifest, events []Event, captureIssues ...string) Report 
 		report.Assertions = append(report.Assertions, Assertion{Name: "rearm after fresh data", Result: "unknown"})
 	}
 	if !report.Complete {
+		report.checkLimits()
 		return report
 	}
 	report.Metrics, report.Assertions[0].Result = measure(manifest, events, requests, cleanup)
@@ -201,6 +202,7 @@ func Analyze(manifest Manifest, events []Event, captureIssues ...string) Report 
 		}
 		report.Assertions = append(report.Assertions, Assertion{Name: "actuator motion samples", Result: result})
 	}
+	report.checkLimits()
 	return report
 }
 

@@ -28,12 +28,13 @@ type Target struct {
 }
 
 type Config struct {
-	DeadlineMS      uint32 `json:"deadline_ms"`
-	RunLimitMS      uint32 `json:"run_limit_ms"`
-	SensorDelayMS   uint32 `json:"sensor_delay_ms"`
-	SensorTimeoutMS uint32 `json:"sensor_timeout_ms"`
-	LeaseMS         uint32 `json:"lease_ms,omitempty"`
-	RearmCheck      bool   `json:"rearm_check,omitempty"`
+	DeadlineMS      uint32  `json:"deadline_ms"`
+	RunLimitMS      uint32  `json:"run_limit_ms"`
+	SensorDelayMS   uint32  `json:"sensor_delay_ms"`
+	SensorTimeoutMS uint32  `json:"sensor_timeout_ms"`
+	LeaseMS         uint32  `json:"lease_ms,omitempty"`
+	RearmCheck      bool    `json:"rearm_check,omitempty"`
+	Assertions      *Limits `json:"assertions,omitempty"`
 }
 
 const RearmHoldNS = 400 * nsPerMS
@@ -44,6 +45,7 @@ type Manifest struct {
 	Source   string `json:"source"`
 	Scenario string `json:"scenario"`
 	Profile  string `json:"profile"`
+	Manual   bool   `json:"manual,omitempty"`
 	Revision string `json:"revision,omitempty"`
 	Target   Target `json:"target"`
 	Config   Config `json:"config"`
@@ -129,6 +131,11 @@ func (m Manifest) Validate() error {
 }
 
 func (config Config) Validate(scenario, profile string) error {
+	if config.Assertions != nil {
+		if err := config.Assertions.validate(scenario, profile); err != nil {
+			return err
+		}
+	}
 	if config.DeadlineMS == 0 || config.RunLimitMS <= config.DeadlineMS || config.RunLimitMS > 60000 {
 		return errors.New("run limit must exceed the deadline and be at most 60000 ms")
 	}

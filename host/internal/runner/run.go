@@ -88,7 +88,7 @@ func Run(ctx context.Context, conn Connection, options Options) (Result, error) 
 	}
 	manifest := evidence.Manifest{
 		Schema: 1, Source: "qnx", RunID: options.RunID, Scenario: options.Scenario,
-		Profile: options.Profile, Revision: options.Revision, Target: target, Config: options.Config,
+		Profile: options.Profile, Manual: options.Manual, Revision: options.Revision, Target: target, Config: options.Config,
 	}
 	if err := manifest.Validate(); err != nil {
 		return result, err

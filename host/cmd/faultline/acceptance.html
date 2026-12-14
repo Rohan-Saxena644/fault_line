@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FaultLine · Campaign report</title>
+<style>
+body{margin:0 auto;padding:2.5rem 4%;max-width:1400px;background:#101720;color:#edf2f9;font:15px/1.55 system-ui,sans-serif}
+h1,h2{letter-spacing:-.03em;line-height:1.2}h2{margin-top:2rem;font-size:1.15rem}
+p,small{color:#b7c7d9}strong{color:#91c5ff}code,td{font-variant-numeric:tabular-nums}code{overflow-wrap:anywhere}
+section{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:.65rem;text-align:left;vertical-align:top;border-bottom:1px solid #384656}
+th{background:#1a2635}td:first-child{font-weight:600}.bad{color:#ffb1a7}.ok{color:#90dfb5}
+.metrics td{white-space:nowrap}.attempts td:last-child{min-width:14rem;overflow-wrap:anywhere}
+@media print{body{background:white;padding:0;color:black}*{color:black!important}th{background:#eee}section{overflow:visible}table{font-size:9px}.metrics td{white-space:normal}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<strong>FaultLine</strong>
+<h1>Campaign report</h1>
+<p>{{.Attempts}} of {{.Planned}} attempted · <b class="ok">{{.Passed}} passed</b> · <b class="bad">{{.Failed}} failed · {{.Incomplete}} incomplete</b></p>
+{{if ne .Attempts .Planned}}<p class="bad">The schedule is unfinished. Counts reflect attempts recorded so far.</p>{{end}}
+<p>Revision <code>{{or .Revision "unavailable"}}</code><br>
+Image {{or .VM.ImageBuild "unavailable"}} · QEMU {{or .VM.QEMUVersion "unavailable"}} · {{or .VM.Accelerator "accelerator unavailable"}} ·
+{{if .VM.VCPUs}}{{.VM.VCPUs}} vCPUs{{else}}CPU count unavailable{{end}} ·
+{{if .VM.MemoryMiB}}{{.VM.MemoryMiB}} MiB{{else}}memory unavailable{{end}}
+{{if .ProbeTranscript}}<br>Probe transcript <code>{{.ProbeTranscript}}</code>{{end}}</p>
+<h2>Case outcomes</h2>
+<section><table>
+<thead><tr><th>Case</th><th>Scenario / profile</th><th>Deadline / IPC timeout / delay / cutoff / lease (ms)</th><th>Attempted</th><th>Passed</th><th>Failed</th><th>Incomplete</th><th>Misses / observed · unknown</th></tr></thead>
+<tbody>{{range .Summary}}
+<tr><td>{{.Case.Name}}</td><td>{{.Case.Scenario}} / {{.Case.Profile}}{{if .Case.Config.RearmCheck}} · rearm{{end}}</td>
+<td>{{with .Case.Config}}{{.DeadlineMS}} / {{or .SensorTimeoutMS "off"}} / {{.SensorDelayMS}} / {{.RunLimitMS}} / {{or .LeaseMS "off"}}{{end}}</td>
+<td>{{.Attempts}} / {{.Case.Repetitions}}</td><td>{{.Passed}}</td><td>{{.Failed}}</td><td>{{.Incomplete}}</td>
+<td>{{with .AllComplete.Deadlines}}{{.Misses}} / {{.Observed}} · {{.Unknown}} unknown{{else}}Unavailable{{end}}</td></tr>{{end}}
+</tbody></table></section>
+<h2>Target clock measurements</h2>
+<p>Each cell shows sample count · median / p95 / maximum in milliseconds. Timing distributions and deadline counts include all complete traces, including those with failed assertions. Each attempt appears below. Acknowledgment follows the actuator reply. Motion stop records the simulated state transition.</p>
+<section><table class="metrics">
+<thead><tr><th>Case</th><th>Fault to detection</th><th>Detection to acknowledgment</th><th>Fault to acknowledgment</th><th>Fault to motion stop</th><th>Recovery readiness</th><th>Watchdog overrun</th></tr></thead>
+<tbody>{{range .Summary}}<tr><td>{{.Case.Name}}</td><td>{{distribution .AllComplete.FaultToDetect}}</td><td>{{distribution .AllComplete.DetectionToStop}}</td><td>{{distribution .AllComplete.FaultToStop}}</td><td>{{distribution .AllComplete.FaultToMotionStop}}</td><td>{{distribution .AllComplete.Recovery}}</td><td>{{distribution .AllComplete.WatchdogOverrun}}</td></tr>{{end}}</tbody>
+</table></section>
+<h2>Attempt log</h2>
+<p>Run IDs identify the directories containing the raw events and individual reports. Durations use the target monotonic clock, in milliseconds.</p>
+<section><table class="attempts">
+<thead><tr><th>Case</th><th>Run / target</th><th>Outcome</th><th>Detection</th><th>Motion stop</th><th>Recovery</th><th>Assertions and errors</th></tr></thead>
+<tbody>{{range .Trials}}<tr><td>{{.Case.Name}} #{{.Iteration}}</td>
+<td><code>{{or .Run "Unavailable"}}</code><br>{{with .Target}}{{.OS}} {{.Release}} {{.Arch}}{{else}}Target unavailable{{end}}</td>
+<td>{{if not .Complete}}<b class="bad">Incomplete</b>{{else if .Error}}<b class="bad">Failed</b>{{else}}<b class="ok">Passed</b>{{end}}</td>
+{{with .Metrics}}<td>{{ms .FaultToDetection}}</td><td>{{ms .FaultToMotionStop}}</td><td>{{ms .Recovery}}</td>{{else}}<td colspan="3">Unavailable</td>{{end}}
+<td>{{range .Assertions}}<div>{{.Name}} · {{.Result}}</div>{{end}}{{if .Error}}<span class="bad">{{.Error}}</span>{{end}}</td>
+</tr>{{end}}</tbody></table></section>
+</body></html>
