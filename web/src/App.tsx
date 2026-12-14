@@ -176,6 +176,10 @@ export default function App() {
     setPage('workbench');
   }
   function open(recording: Recording) {
+    if (viewID === recording.manifest.run_id && !recording.report && report) {
+      setPage('workbench');
+      return;
+    }
     resetView();
     if (!recording.report) setViewID(recording.manifest.run_id);
     else {
@@ -311,6 +315,7 @@ export default function App() {
           <div><h1>Conveyor workbench</h1>
             <div className="run-meta"><span className={`badge ${stale ? 'warn' : live ? 'good' : manifest?.source === 'fixture' ? 'fixture' : 'blue'}`}><span className="dot"/>{source}</span>
               {manifest && <span>{scenarios[manifest.scenario]} <span className="separator">/</span> {profiles[manifest.profile]}</span>}
+              {manifest && <code className="small" title={manifest.run_id}>{manifest.run_id.slice(0, 12)}</code>}
             </div>
           </div>
           <button className="button" disabled={!report} onClick={exportReport}><Download size={16}/> Export report</button>

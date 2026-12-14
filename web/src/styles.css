@@ -103,6 +103,10 @@ nav svg { width: 16px; height: 16px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
 .legend-dot.is-fault { border-radius: 2px; background: var(--red); transform: rotate(45deg); }
+.event-picker { margin-left: auto; color: var(--text); background: var(--panel-inset); border: 1px solid #394959; padding: 5px 8px; border-radius: 6px; width: 140px; font-size: 12px; }
+.run-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; padding: 12px 0 4px; border-top: 1px solid var(--line); }
+.run-metrics dt { color: var(--muted); font-size: 11px; }
+.run-metrics dd { font: 600 13px var(--mono); margin-top: 4px; }
 .playback { display: flex; align-items: center; gap: 10px; padding: 7px 12px; color: var(--muted); font-size: 11px; }
 .playback input { flex: 1; min-width: 0; accent-color: var(--blue); }
 .control-body, .evidence-body { padding: 13px 15px; display: grid; gap: 9px; }

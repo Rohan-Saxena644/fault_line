@@ -96,7 +96,18 @@ export function Timeline({events, origin, end, cursor, selected, select}: {
             </div>
           </div>;
         })}
-        <div className="legend"><span><i className="legend-dot"/>IPC and process events</span><span><i className="legend-dot is-fault"/>Fault or stop</span></div>
+        <div className="legend items-center">
+          <span><i className="legend-dot"/>IPC and process events</span><span><i className="legend-dot is-fault"/>Fault or stop</span>
+          <select className="event-picker" aria-label="Jump to event" value="" onChange={change => {
+            const event = events.find(item => item.seq === Number(change.target.value));
+            if (event) select(event);
+          }}>
+            <option value="" disabled>Jump to event</option>
+            {events.map(event => <option key={event.seq} value={event.seq}>
+              #{event.seq} · {label(event.kind)} · {relativeMS(event, origin).toFixed(2)} ms
+            </option>)}
+          </select>
+        </div>
       </div>}
   </section>;
 }
@@ -128,6 +139,13 @@ export function Evidence({report, events, error, traceError}: {report?: Report; 
         <span>Missing <b>{report ? report.missing_events : 'Unknown'}</b></span>
         <span>Dropped <b>{report?.dropped_events ?? 'Unknown'}</b></span>
       </div>
+      {complete && report && <dl className="run-metrics">
+        <div><dt>IPC timeout budget</dt><dd>{report.manifest.config.sensor_timeout_ms ? `${report.manifest.config.sensor_timeout_ms} ms` : 'Disabled'}</dd></div>
+        <div><dt>Fault to detection</dt><dd>{milliseconds(report.metrics.fault_to_detection_ns)}</dd></div>
+        <div><dt>Fault to stop reply</dt><dd>{milliseconds(report.metrics.fault_to_stop_ns)}</dd></div>
+        <div><dt>Fault to motion stop</dt><dd>{milliseconds(report.metrics.fault_to_motion_stop_ns)}</dd></div>
+        <div><dt>Recovery readiness</dt><dd>{milliseconds(report.metrics.recovery_ns)}</dd></div>
+      </dl>}
       {(error || traceError || !!report?.issues?.length) && <ul className="issues">{[error, traceError, ...(report?.issues ?? [])].filter(Boolean).map((item, index) => <li key={index}><TriangleAlert size={14}/>{item}</li>)}</ul>}
       {report?.assertions?.length ? <ul className="assertions">{report.assertions.map((assertion, index) => <li key={index}>
         <span>{label(assertion.name)}</span><b className={`badge ${assertion.result === 'pass' && complete ? 'good' : 'warn'}`}>{label(assertion.result)}</b>

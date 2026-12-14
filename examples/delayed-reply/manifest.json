@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "run_id": "fixture-delayed-reply",
+  "source": "fixture",
+  "scenario": "delayed-reply",
+  "profile": "protected",
+  "config": {
+    "deadline_ms": 80,
+    "sensor_timeout_ms": 80,
+    "sensor_delay_ms": 2000,
+    "run_limit_ms": 5000,
+    "rearm_check": true
+  },
+  "target": {
+    "os": "",
+    "release": "",
+    "arch": ""
+  }
+}
