@@ -46,4 +46,4 @@ C11, QNX SDP 8.0 target APIs, QEMU x86-64 target configuration, Go, OpenSSH, Rea
 
 ## Reproduction
 
-Start with the Linux analyzer commands in `README.md`. Open the generated `build/lab.json` in Recordings and inspect request 2. Follow `docs/CODELAB.md` for the trace exercise and native probe procedure. The native acceptance entry point is `scripts/accept-qnx.sh`.
+Start with the Linux analyzer commands in `README.md`. To reproduce the host demo, run `./build/faultline replay build/lab.json` and enter `11` to inspect the delayed request. The demo uses two synthetic traces. You can also import the report in the browser under Recordings. Follow `docs/CODELAB.md` for the trace exercise and native probe procedure. The native acceptance entry point is `scripts/accept-qnx.sh`.

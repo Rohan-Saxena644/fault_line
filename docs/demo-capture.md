@@ -1,6 +1,14 @@
 # Silent demo capture guide
 
-**Video incomplete.** The workspace lacks the licensed SDK and QEMU guest, blocks loopback sockets, and cannot open the desktop display. Firefox exited with status 139 in a headless launch. Playwright, OBS, FFmpeg and FFprobe were unavailable. No native footage or screenshots have been captured. [Timed English captions](demo.srt) cover a planned 160-second edit.
+## Linux host demo
+
+The local export `build/FaultLine-Linux-Host-Demo.mp4` runs 2 minutes 40 seconds. It contains a single 1920×1080 VP9 stream at 24 fps, burned-in [English captions](host-demo.srt) and no audio. The [YouTube title and description](youtube-host.md) refer to this cut only. The MP4 and its first-frame thumbnail are local build artifacts.
+
+The edit uses terminal output captured from the Linux CLI, with pauses and cuts for reading. The time column always shows offsets from the first trace event. Both traces are synthetic. Reproduce the delayed reply and missing acknowledgment with the [first two exercises](CODELAB.md). Inspect the watchdog fixture with `./build/faultline replay web/src/fixture.json` starting at sequence 16. The final command, `./build/faultline accept -campaign scenarios/delayed-reply.json -plan`, validates a plan offline. No campaign trials ran in the video.
+
+## Native QNX video remains incomplete
+
+The workspace lacks the licensed SDK and QEMU guest, blocks loopback sockets, and cannot open the desktop display. Firefox exited with status 139 in a headless launch. Playwright, OBS, FFmpeg and FFprobe were unavailable. No native footage or screenshots have been captured. The separate [native caption draft](demo.srt) covers a planned 160-second edit. Use the following steps only for that edit.
 
 ## Prepare the evidence on Mint
 

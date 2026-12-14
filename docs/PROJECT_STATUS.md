@@ -1,5 +1,11 @@
 # FaultLine project status
 
+## December 15, 2026 · Linux demo exported
+
+The [Linux terminal demo](demo-capture.md) uses the new `faultline replay` command with synthetic reports. The command validates events in capture order, recomputes evidence, and shows the last actuator sample at each point on the monotonic timeline. Both Go race test configurations, Go vet with embedded assets, the production workbench build, browser model tests and portable lease test passed. GStreamer decoded all 3,840 frames of the 160-second export. Checks covered the 32 burned-in English cues, 1920×1080 resolution and absence of audio.
+
+The current native attempt stopped before compilation at missing `qcc`. See the local transcript `build/qnx/acceptance-probe.RxO60P3A/probe/transcript.txt`. Native sample count remains zero. The next step is [SDK and guest setup](qnx-probe.md) on Mint, then the [native acceptance and recording procedure](demo-capture.md#prepare-the-evidence-on-mint). The live QNX demonstration remains incomplete.
+
 ## Phase E · Submission draft and recording plan
 
 December 14, 2026. The [README](../README.md), [QNX source map](qnx-evidence.md), [Devpost text](DEVPOST.md), [rules checklist](submission.md), [IPC codelab](CODELAB.md) and [silent capture guide](demo-capture.md) are prepared. The Linux codelab was run with the 34-event synthetic delayed-reply trace and with a missing acknowledgment. Both reports were imported in a production-bundle DOM test. Event selection and per-run metrics were checked. The 23 subtitle cues end at 02:39, with at most two lines and 38 characters per line.

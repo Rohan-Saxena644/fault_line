@@ -1,0 +1,147 @@
+1
+00:00:00,120 --> 00:00:06,840
+What happens when a sensor goes silent?
+
+2
+00:00:07,120 --> 00:00:12,840
+This Linux demo uses a synthetic trace.
+Native QNX verification is pending.
+
+3
+00:00:13,120 --> 00:00:18,840
+The Go analyzer turns the event log
+and its manifest into a JSON report.
+
+4
+00:00:19,120 --> 00:00:21,840
+Replay the report one event at a time.
+
+5
+00:00:22,120 --> 00:00:24,840
+Request 1 reaches the sensor.
+
+6
+00:00:25,120 --> 00:00:29,840
+The controller receives a reading.
+The actuator reports motion.
+
+7
+00:00:30,120 --> 00:00:32,840
+Now follow request 2.
+
+8
+00:00:33,120 --> 00:00:35,840
+The sensor has received the request.
+
+9
+00:00:36,120 --> 00:00:40,840
+The delay begins before the reply.
+
+10
+00:00:41,120 --> 00:00:46,840
+QNX MsgSend can wait for a receiver
+or for the receiver to reply.
+
+11
+00:00:47,120 --> 00:00:52,840
+The C probe arms both timeout states
+immediately before MsgSend.
+
+12
+00:00:53,120 --> 00:00:56,840
+The fixture injects the delay at 11 ms.
+
+13
+00:00:57,120 --> 00:01:01,840
+The controller times out at 89 ms,
+78 ms after the fault.
+
+14
+00:01:02,120 --> 00:01:06,840
+The controller requests a stop over
+a separate actuator connection.
+
+15
+00:01:07,120 --> 00:01:09,840
+The actuator acknowledges the stop.
+
+16
+00:01:10,120 --> 00:01:13,840
+The next sample confirms a stopped belt.
+
+17
+00:01:14,120 --> 00:01:19,840
+Step back one event. The supervisor
+rejected an early rearm request.
+
+18
+00:01:20,120 --> 00:01:24,840
+The sensor tries a late reply. We
+still need a fresh reading.
+
+19
+00:01:25,120 --> 00:01:29,840
+Fresh data brings the controller
+to ready-to-rearm.
+
+20
+00:01:30,120 --> 00:01:32,840
+The supervisor accepts the new request.
+
+21
+00:01:33,120 --> 00:01:37,840
+After another valid reading,
+the actuator reports motion again.
+
+22
+00:01:38,120 --> 00:01:43,840
+The 80 ms budget starts with the call.
+Detection is measured from injection.
+
+23
+00:01:44,120 --> 00:01:48,840
+The stop acknowledgment follows
+detection by 2 ms.
+
+24
+00:01:49,120 --> 00:01:55,840
+This trace lacks the transition event.
+The exact motion-stop time is unknown.
+
+25
+00:01:56,120 --> 00:02:00,840
+A second fixture models controller loss.
+The actuator grants a motion lease.
+
+26
+00:02:01,120 --> 00:02:05,840
+The controller exits while the last
+actuator sample still shows motion.
+
+27
+00:02:06,120 --> 00:02:08,840
+The motion lease expires.
+
+28
+00:02:09,120 --> 00:02:14,840
+The next sample shows the belt stopped
+before supervisor cleanup.
+
+29
+00:02:15,120 --> 00:02:20,840
+What if the event log loses evidence?
+Remove the stop reply from a copy.
+
+30
+00:02:21,120 --> 00:02:26,840
+One sequence number is missing.
+FaultLine withholds the timings.
+
+31
+00:02:27,120 --> 00:02:33,840
+Validate a 17-run campaign offline.
+The plan is ready for a QNX 8.0 guest.
+
+32
+00:02:34,120 --> 00:02:39,840
+Try the trace exercise in docs/CODELAB.md.
