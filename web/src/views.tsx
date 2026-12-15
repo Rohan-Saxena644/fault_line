@@ -139,6 +139,11 @@ export function Evidence({report, events, error, traceError}: {report?: Report; 
         <span>Missing <b>{report ? report.missing_events : 'Unknown'}</b></span>
         <span>Dropped <b>{report?.dropped_events ?? 'Unknown'}</b></span>
       </div>
+      {complete && report?.inferred_ipc_wait && <div className="notice">
+        <strong>Request #{report.inferred_ipc_wait.request_id} · Inferred {report.inferred_ipc_wait.phase} wait</strong>
+        <p className="small">Events {report.inferred_ipc_wait.evidence_seq.join(' → ')} · <code>{report.inferred_ipc_wait.timer_flag}</code></p>
+        <p className="small muted">Inferred from application events. Kernel state was not sampled.</p>
+      </div>}
       {complete && report && <dl className="run-metrics">
         <div><dt>IPC timeout budget</dt><dd>{report.manifest.config.sensor_timeout_ms ? `${report.manifest.config.sensor_timeout_ms} ms` : 'Disabled'}</dd></div>
         <div><dt>Fault to detection</dt><dd>{milliseconds(report.metrics.fault_to_detection_ns)}</dd></div>

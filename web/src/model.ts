@@ -44,6 +44,7 @@ export interface Metrics {
   fault_to_motion_stop_ns?: number | null; watchdog_overrun_ns?: number | null; recovery_ns?: number | null;
 }
 export interface Report {
+  inferred_ipc_wait?: {request_id: number; phase: 'SEND' | 'REPLY'; timer_flag: string; evidence_seq: number[]};
   manifest: Manifest; events: Event[] | null; complete: boolean; missing_events: number; dropped_events?: number | null;
   assertions: { name: string; result: string }[] | null; metrics: Metrics; issues: string[] | null;
 }
@@ -77,6 +78,13 @@ export function readReport(raw: string): Report {
     throw new Error('Choose a FaultLine report exported in JSON format.');
   }
   if ((value.events?.length ?? 0) > 10000) throw new Error('Trace exceeds 10,000 events.');
+  const wait = value.inferred_ipc_wait;
+  if (wait !== undefined && (!wait || !value.complete || !Number.isSafeInteger(wait.request_id)
+    || !['SEND', 'REPLY'].includes(wait.phase) || wait.timer_flag !== '_NTO_TIMEOUT_' + wait.phase
+    || !Array.isArray(wait.evidence_seq) || wait.evidence_seq.length !== 4
+    || !wait.evidence_seq.every(seq => value.events?.some(e => e?.seq === seq && e?.request_id === wait.request_id)))) {
+    throw new Error('Invalid IPC wait evidence.');
+  }
   let lastSeq = 0;
   let gap = false;
   for (const event of value.events ?? []) {

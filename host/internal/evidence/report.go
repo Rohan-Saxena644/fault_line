@@ -40,6 +40,7 @@ type Assertion struct {
 type Report struct {
 	Manifest      Manifest    `json:"manifest"`
 	Complete      bool        `json:"complete"`
+	Wait          *IPCWait    `json:"inferred_ipc_wait,omitempty"`
 	MissingEvents uint32      `json:"missing_events"`
 	DroppedEvents *uint32     `json:"dropped_events"`
 	Issues        []string    `json:"issues"`
@@ -189,6 +190,7 @@ func Analyze(manifest Manifest, events []Event, captureIssues ...string) Report 
 		return report
 	}
 	report.Metrics, report.Assertions[0].Result = measure(manifest, events, requests, cleanup)
+	report.Wait = inferWait(manifest, events, requests, cleanup)
 	if manifest.Config.RearmCheck {
 		report.Assertions[1].Result = "fail"
 		if observedRearm(manifest, events, requests, start, cleanup) {

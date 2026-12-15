@@ -129,12 +129,15 @@ func TestDelayedReceiveRequiresSendState(t *testing.T) {
 		eventAt("receive_resumed", "sensor", 900, 4),
 	}
 	report := phaseBReport(t, manifest, events, 1000)
+	if report.Wait == nil || report.Wait.Phase != "SEND" || report.Wait.Request != 4 || report.Wait.Flag != "_NTO_TIMEOUT_SEND" {
+		t.Fatalf("expected receive pause across timeout, got %+v", report.Wait)
+	}
 	if report.Assertions[0].Result != "pass" || report.Metrics.FaultToMotionStop == nil || *report.Metrics.FaultToMotionStop != 183*nsPerMS {
 		t.Fatalf("valid SEND trace failed: %+v", report)
 	}
 	events = append(events, eventAt("request_received", "sensor", 330, 4))
 	report = phaseBReport(t, manifest, events, 1000)
-	if report.Assertions[0].Result != "fail" {
+	if report.Wait != nil || report.Assertions[0].Result != "fail" {
 		t.Fatal("trace proved reception for a request supposed to remain SEND-blocked")
 	}
 }

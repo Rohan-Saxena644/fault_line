@@ -192,6 +192,10 @@ func (t terminal) summary(r evidence.Report) {
 		fmt.Fprintln(t, t.paint("91", "Durations unavailable. Review the original report for capture errors."))
 		return
 	}
+	if w := r.Wait; w != nil {
+		fmt.Fprintf(t, "\nRequest #%d   Inferred %s wait   %s\n", w.Request, w.Phase, w.Flag)
+		fmt.Fprintf(t, "Event IDs in time order    %v\n", w.Sequences)
+	}
 	fmt.Fprintln(t)
 	metric := func(name string, value *uint64) {
 		duration := "unavailable"

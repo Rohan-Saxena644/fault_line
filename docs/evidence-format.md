@@ -10,6 +10,17 @@ go run ./cmd/faultline report -manifest /path/to/manifest.json -events /path/to/
 
 The JSON report keeps the manifest and events in capture order. It also includes trace integrity, assertions, and measurements. Read `complete` before interpreting timings, and `assertions` to determine the scenario outcome. A report can be complete and still contain a failed assertion. A missing measurement is JSON `null`.
 
+## Interpreting an IPC timeout
+
+The optional `inferred_ipc_wait` field includes a request ID, phase, timer flag and event sequence numbers in target time order. The Linux analyzer uses evidence from the instrumented service. No kernel state was sampled.
+
+| Phase | Required observations for one request | QNX timer flag |
+| --- | --- | --- |
+| REPLY | Request → receipt → delay by that sensor instance → client timeout | `_NTO_TIMEOUT_REPLY` |
+| SEND | Receive paused → request → client timeout → same sensor resumes, with no receipt for the request | `_NTO_TIMEOUT_SEND` |
+
+Incomplete reports, baseline cleanup and insufficient evidence leave the field absent. Both flags belong in the protected call. The one-shot timer starts when armed. See [QNX TimerTimeout](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timertimeout.html) and [the inference code](../host/internal/evidence/wait.go).
+
 ## Run manifest
 
 The required fields are `schema` (currently `1`), `run_id`, `source` (`qnx` or `fixture`), `scenario` (`healthy` or `delayed-reply`), `profile` (`baseline` or `protected`), `target`, and `config`. Use `fixture` for generated data. A QNX capture identifies `target.os` as `QNX`, its release in `target.release`, and `target.arch` as `x86_64`. Include the image build, QEMU version, accelerator, vCPUs, RAM in MiB, and source `revision` when available.
