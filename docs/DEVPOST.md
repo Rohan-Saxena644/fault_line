@@ -4,6 +4,10 @@
 
 **Tagline** — Trace a delayed QNX request from the first missed deadline to the actuator's response and the decision to rearm.
 
+## Try it in under a minute
+
+Download `docs/FaultLine.html` from the public repository and open it locally. Choose **Next step** to follow request 2. Compare **Delayed reply** with **Missing reply** and check the evidence when one event disappears. The offline lab uses the same React views and Go-generated reports as the workbench. Its three guided cases use synthetic data. The video shows the Linux CLI.
+
 ## Inspiration
 
 A controller asks where the next parcel is. The sensor accepts the request and goes quiet. The test harness eventually shuts everything down. A log showing that all processes exited tells us very little about what happened to the belt while the controller waited. We wanted a developer to be able to answer that question from a single trace.
@@ -15,6 +19,8 @@ FaultLine is a Linux workbench for testing software that targets QNX 8.0. Its ex
 The included offline exercise lets reviewers reproduce a protected delayed reply from a synthetic trace. Remove the stop acknowledgment and the analyzer exposes the missing event, marks conclusions unknown and withholds timings. The browser offers a four-lane timeline, correlated request inspection, report export and recorded playback.
 
 ## How it uses QNX
+
+The Linux analyzer in `host/internal/evidence/wait.go` correlates the controller and sensor events to infer which QNX MsgSend wait a timeout is consistent with. In the delayed-reply exercise, events 9 through 12 show a request, receipt, delay and timeout. The host identifies the REPLY path and its timer flag. A SEND inference requires a matching receive pause across the call. Missing evidence suppresses the diagnosis. These are application-level inferences.
 
 The two-process probe in `target/probe/client.c` and `target/probe/server.c` is designed to distinguish a client waiting for the server to receive a message from one waiting for its reply. The client arms both QNX blocking states immediately before `MsgSend`. The server's channel flags allow this disposable read to time out while a reply is pending.
 

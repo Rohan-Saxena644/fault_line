@@ -6,6 +6,15 @@ In this lab you will reconstruct a timeout from a trace, break the trace to see 
 
 **Verification status.** The Linux exercises below were run with a synthetic regression trace. The native exercises describe the expected checks from the included C source and QNX 8.0 reference. First verification with the licensed compiler and guest is pending.
 
+## Try it without installing the SDK
+
+[Download the offline lab](https://github.com/Rohan-Saxena644/fault_line/raw/refs/heads/main/docs/FaultLine.html) and open the saved file in a modern browser. In a checkout, open `docs/FaultLine.html` directly. It contains three synthetic examples and makes no network requests.
+
+1. Open **Delayed reply**. Request 2 is already at the sensor. Before advancing, predict which QNX wait applies. Check the inferred phase and event numbers under **Evidence**.
+2. Choose **Next step** until the stop reply at event 14. Read the actuator event number. Advance once more. What changed? The display moves from the last moving sample at 8 to the first stationary sample at 16. We still lack an exact transition timestamp.
+3. Choose **Missing reply**. Compare the evidence with the previous trace. Why is a final drop count of zero insufficient? A gap can occur downstream of the producer.
+4. Choose **Controller loss**. Advance to event 20. The controller has exited, yet the actuator reports motion. Identify the lease expiry and the first stationary sample before cleanup. Export the JSON to check your answer against events 21, 22 and 24.
+
 ## 1. Follow one request on Linux
 
 Start in the FaultLine repository root with Go 1.22 or newer, a shell and AWK. For the browser exercise, also install Node.js 22.18 or newer and npm. The command below builds the analyzer and runs it on the [fixture manifest](../examples/delayed-reply/manifest.json) and [raw events](../examples/delayed-reply/events.ndjson).

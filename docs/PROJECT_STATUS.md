@@ -1,5 +1,9 @@
 # FaultLine project status
 
+## December 15, 2026 · Offline lab and QNX timeout diagnosis
+
+The [standalone lab](FaultLine.html) contains 16 guided steps across three synthetic cases. A DOM test checked navigation, JSON downloads, motion samples and incomplete evidence with no network calls. The Go analyzer now [infers the likely wait](evidence-format.md#interpreting-an-ipc-timeout) for instrumented delays. Go race tests in both configurations, embedded vet, the web build, model tests and portable lease test passed. Interactive desktop rendering and native execution remain unverified. The video predates the new lab and diagnosis.
+
 ## December 15, 2026 · Linux demo exported
 
 The [Linux terminal demo](demo-capture.md) uses the new `faultline replay` command with synthetic reports. The command validates events in capture order, recomputes evidence, and shows the last actuator sample at each point on the monotonic timeline. Both Go race test configurations, Go vet with embedded assets, the production workbench build, browser model tests and portable lease test passed. GStreamer decoded all 3,840 frames of the 160-second export. Checks covered the 32 burned-in English cues, 1920×1080 resolution and absence of audio.

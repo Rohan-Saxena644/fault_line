@@ -4,6 +4,12 @@
 
 FaultLine is a Linux developer tool for testing QNX 8.0 software. Its example is a simulated warehouse conveyor. The controller reads a sensor and commands a separate actuator. A delayed reading can leave the controller waiting while the belt continues to move. FaultLine follows one request across processes so you can distinguish failure detection, a stop reply, observed motion and eventual rearm.
 
+**[Download the interactive trace lab](https://github.com/Rohan-Saxena644/fault_line/raw/refs/heads/main/docs/FaultLine.html)** · [Codelab](docs/CODELAB.md) · [QNX source map](docs/qnx-evidence.md)
+
+Open the downloaded HTML in a modern browser, or double-click `docs/FaultLine.html` in a checkout. No installation, network or guest is needed. Follow **Next step** from the delayed sensor reply to a stationary sample. Switch to **Missing reply** to see the verdict change when an acknowledgment disappears. **Controller loss** shows the independent motion lease. All three lessons use synthetic events.
+
+![Linux terminal demo with synthetic request 2 highlighted at the timeout](docs/host-replay.png)
+
 **Current evidence.** The Linux build, offline analyzer, campaign planner and synthetic playback have been exercised. The QNX C implementation awaits compilation and execution on a licensed SDP 8.0 installation and an x86-64 QEMU guest. Native sample count is zero. [Verification record](docs/qnx-evidence.md) · [Project status](docs/PROJECT_STATUS.md)
 
 ## Try the analyzer in under a minute
@@ -23,6 +29,8 @@ Type `11` and press Enter to jump to the fault. Press Enter to advance, or type 
 
 Request 2 in this **fixture** times out 78 ms after injection. Its stop reply follows 2 ms later. The trace contains a stationary sample but lacks the exact transition event, so the motion-stop duration is unavailable. These numbers demonstrate the analyzer's arithmetic on test inputs. [Raw test events](examples/delayed-reply/events.ndjson) · [Hands-on IPC codelab](docs/CODELAB.md)
 
+In the summary, look for **Inferred REPLY wait**. The event IDs link the request, server receipt, delay and timeout. The offline lab displays the same diagnosis under Evidence. This is an application-level inference. It does not sample kernel thread state. [How the inference works](docs/evidence-format.md#interpreting-an-ipc-timeout)
+
 ## Open the workbench
 
 Use Node.js 22.18 or later, npm, Make and Go. The build embeds React, TypeScript and Tailwind assets in a single Go executable.
@@ -32,6 +40,8 @@ npm --prefix web ci
 make workbench
 ./build/faultline-workbench serve
 ```
+
+To rebuild the standalone HTML from these same views and the Go analyzer, run `make lab` after installing the web dependencies.
 
 Open **http://127.0.0.1:4310**. The initial synthetic fixture illustrates controller termination. To inspect the delayed-reply exercise, choose **Recordings → Import report** and select `build/lab.json`. Choose **Jump to event → Fault applied**. Follow request 2 in the inspector and scrub the timeline to see the actuator sample change. Export the report to keep the original events.
 

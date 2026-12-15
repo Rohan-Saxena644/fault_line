@@ -6,6 +6,10 @@ Follow one request through FaultLine's Linux analyzer. See how a stop acknowledg
 
 This silent walkthrough uses two labeled synthetic traces. It shows the working Go CLI and the QNX C probe source. Native QNX execution and timing verification are pending.
 
+Source and instructions — https://github.com/Rohan-Saxena644/fault_line
+Interactive trace lab — https://github.com/Rohan-Saxena644/fault_line/raw/refs/heads/main/docs/FaultLine.html
+Codelab — https://github.com/Rohan-Saxena644/fault_line/blob/main/docs/CODELAB.md
+
 00:00 When a sensor goes silent
 
 00:19 Follow a healthy request

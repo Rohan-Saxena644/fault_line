@@ -6,7 +6,7 @@ PROBE_SOURCE := target/probe
 TARGET_SOURCE := target/conveyor
 TARGET_BINARY := build/qnx/faultline-target
 
-.PHONY: probe conveyor check-qcc test-lease workbench
+.PHONY: probe conveyor check-qcc test-lease workbench lab
 probe: $(PROBE_DIR)/ipc-server $(PROBE_DIR)/ipc-client
 conveyor: $(TARGET_BINARY)
 
@@ -36,3 +36,8 @@ $(PROBE_DIR):
 $(TARGET_BINARY): $(TARGET_SOURCE)/agent.c $(TARGET_SOURCE)/events.c $(TARGET_SOURCE)/services.c $(TARGET_SOURCE)/conveyor.h $(TARGET_SOURCE)/lease.c $(TARGET_SOURCE)/lease.h | check-qcc
 	mkdir -p $(@D)
 	$(QCC) -V$(QNX_VARIANT) $(QNX_CFLAGS) -o $@ $(filter %.c,$^)
+
+lab:
+	mkdir -p build
+	cd host && go build -o ../build/faultline ./cmd/faultline
+	cd web && npm run check && node lab.mjs
